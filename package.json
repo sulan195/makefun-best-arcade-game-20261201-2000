@@ -1,0 +1,1 @@
+{"name":"glowmoth-salvage","private":true,"scripts":{"sim":"node tests/simulate.mjs","test":"node tests/test-world.mjs"},"type":"module"}
