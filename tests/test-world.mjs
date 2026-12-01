@@ -197,6 +197,26 @@ check('dash moves fast, grants invulnerability, then cools down', () => {
   assert.ok(s.player.dashCd <= cd, 'no second dash during cooldown');
 });
 
+// Regression (Luna review 2 Des): dash speed was divided by the REMAINING dash time,
+// so on the last step the speed exploded and the ship teleported to the wall.
+check('dash covers ~dashDistance and never teleports to the wall', () => {
+  const world = fresh();
+  const s = world.state;
+  const x0 = s.player.x;
+  const y0 = s.player.y;
+  world.step(STEP, { ...IDLE, moveX: 1, dash: true });
+  for (let i = 0; i < 12; i += 1) {
+    world.step(STEP, { ...IDLE, moveX: 1 });
+    assert.ok(Number.isFinite(s.player.x) && Number.isFinite(s.player.y), 'position stays finite');
+    assert.ok(Number.isFinite(s.player.vx) && Number.isFinite(s.player.vy), 'velocity stays finite');
+  }
+  const dx = s.player.x - x0;
+  const dy = s.player.y - y0;
+  assert.ok(dx > 150 && dx < 280, `dash displacement ~200px, got ${dx.toFixed(1)}`);
+  assert.ok(Math.abs(dy) < 1, `dash goes straight, dy ${dy.toFixed(2)}`);
+  assert.ok(s.player.x < FIELD.width - 100, 'ship is nowhere near the right wall');
+});
+
 // --- rocks & bolts ---
 check('bolt dies on a rock instead of passing through', () => {
   const world = fresh();
