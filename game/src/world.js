@@ -260,6 +260,13 @@ export function createWorld(random) {
     const burstCount = enemy.kind === 'dread' ? 70 : enemy.kind === 'brute' ? 42 : 18;
     burst(enemy.x, enemy.y, color, burstCount, enemy.kind === 'dread' ? 380 : 260, 5, 0.7);
     burst(enemy.x, enemy.y, '#ffffff', enemy.kind === 'dread' ? 14 : 6, 140, 3, 0.4);
+    // Round 4: regular kills get a small shockwave ring too, so a dart death is
+    // an event, not a scatter of dots (panel verdict). Presentation only:
+    // spawnRing consumes no RNG and touches no gameplay state, so the sim
+    // stream is unchanged. Brutes/dreadnoughts keep their own bigger rings.
+    if (enemy.kind !== 'dread' && enemy.kind !== 'brute') {
+      spawnRing(enemy.x, enemy.y, color, 90);
+    }
     if (enemy.kind === 'dread') {
       burst(enemy.x, enemy.y, '#ffd94d', 40, 320, 6, 0.9);
       spawnRing(enemy.x, enemy.y, '#ff2e7a', 260);

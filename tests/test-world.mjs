@@ -573,7 +573,9 @@ check('rocks re-scatter on every wave after the first, keeping clear of the play
 
 check('SS4 stages a real GAME OVER screen with final score + stats (round 3)', () => {
   // Both panels: deleting the game-over screen broke Criterion #1. The over
-  // scene plays a real run to its death (seed 17 / skill 0.7: wave 7, 60,225).
+  // scene plays a real run to its death (seed 17 / skill 0.9 staged path:
+  // wave 8, 80,255 — round 4 raised the pilot skill from 0.7 so the final
+  // score clears the cover frame's mid-run score; see the pins below).
   for (const seed of [17, 54, 4242, 7, 99]) {
     const world = createWorld(createRandom(seed));
     const scene = stageShot('over', world);
@@ -588,13 +590,24 @@ check('SS4 stages a real GAME OVER screen with final score + stats (round 3)', (
     assert.ok(s.particles.length >= 40, `over seed ${seed} death frame carries ${s.particles.length} particles — the blurred backdrop must be a real battle, not an empty field`);
   }
   // The pinned shot seed shows the exact stats the panel asked for (staged
-  // path values, probed 2 Dec 21:47 WIB — the staged run re-seeds on reset,
-  // so its numbers differ from the raw simulateGame probe).
+  // path values, probed 3 Dec — the staged run re-seeds on reset, so its
+  // numbers differ from the raw simulateGame probe).
   const world = createWorld(createRandom(17));
   stageShot('over', world);
-  assert.equal(world.state.score, 25535, 'seed 17 final score is the probed 25,535');
-  assert.equal(world.state.wave, 5, 'seed 17 died on wave 5');
-  assert.equal(world.state.maxChain, 5, 'seed 17 max chain x5');
+  assert.equal(world.state.score, 80255, 'seed 17 final score is the probed 80,255');
+  assert.equal(world.state.wave, 8, 'seed 17 died on wave 8');
+  assert.equal(world.state.maxChain, 6, 'seed 17 max chain x6');
+  assert.equal(world.state.kills, 306, 'seed 17 drones down is the probed 306');
+  // Round 4 consistency (AI Studio): the GAME OVER final must not contradict
+  // the cover frame — round 3 billed a 25,535 wave-5 final as NEW BEST under
+  // a cover already showing 52,585 on wave 6. The completed run's final score
+  // and wave must sit at or above the cover's mid-run frame.
+  const coverWorld = createWorld(createRandom(54));
+  stageShot('cover', coverWorld);
+  assert.ok(world.state.score > coverWorld.state.score,
+    `over final ${world.state.score} must exceed the cover frame's ${coverWorld.state.score}`);
+  assert.ok(world.state.wave >= coverWorld.state.wave,
+    `over wave ${world.state.wave} must reach the cover frame's wave ${coverWorld.state.wave}`);
 });
 
 check('frame score prefers a climax frame (rings + bloom) over the same quiet frame', () => {

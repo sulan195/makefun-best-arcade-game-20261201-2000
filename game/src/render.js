@@ -239,57 +239,153 @@ export function createRenderer(canvas, isBlurLayer) {
     g.arc(4, 0, 10, 0, Math.PI * 2);
     g.stroke();
   });
-  // Dart: a sleek arrow with twin swept tail fins — the fast chaser. Layered
-  // material: a red gradient (pale at the spine, deep at the belly), a dark panel
-  // seam, and a pale rim on the leading edge, so it reads as armoured, not flat.
+  // Dart: an EMBER-DRONE, not a paper dart (round 4, both panels convergent:
+  // the old flat red triangle dominated every gameplay frame — 34 of them —
+  // and clashed with the mechanical bosses). Same machine language as the
+  // Brute/Dreadnought: a dark steel panelled hull with brass rivets, swept
+  // steel wings, a brass prow plate with a dark vent slot, and a glowing
+  // ember reactor core in a steel housing at the centre. The dark hull +
+  // hot core + pale rim keeps it readable as the fast threat on EVERY wave
+  // palette — including ember-red wave 6, where the old all-red body melted
+  // into the wash. Same footprint as the old sprite (~53 x 48 px).
   const dartSprite = sprite(72, (g) => {
-    g.shadowColor = '#ff4d6d';
-    g.shadowBlur = 12;
-    const bodyGrad = g.createLinearGradient(0, -14, 0, 14);
-    bodyGrad.addColorStop(0, '#ff8fa5');
-    bodyGrad.addColorStop(0.5, '#ff4d6d');
-    bodyGrad.addColorStop(1, '#c21030');
-    g.fillStyle = bodyGrad;
-    g.strokeStyle = '#4d0a18';
-    g.lineWidth = 3;
     g.lineJoin = 'round';
+    // Thruster streak: a short fading ember wake baked behind the tail.
+    const wake = g.createLinearGradient(-20, 0, -36, 0);
+    wake.addColorStop(0, 'rgba(255,140,50,0.55)');
+    wake.addColorStop(1, 'rgba(255,140,50,0)');
+    g.fillStyle = wake;
     g.beginPath();
-    g.moveTo(28, 0);
-    g.lineTo(-6, -14);
-    g.lineTo(-22, -24);
-    g.lineTo(-16, -6);
-    g.lineTo(-20, 0);
-    g.lineTo(-16, 6);
-    g.lineTo(-22, 24);
-    g.lineTo(-6, 14);
+    g.moveTo(-20, -4);
+    g.lineTo(-36, 0);
+    g.lineTo(-20, 4);
+    g.closePath();
+    g.fill();
+    // Swept wings: dark steel blades sweeping back from the mid-hull, a pale
+    // rim on the leading edge and one brass rivet each — drone wings, not fins.
+    for (const s of [-1, 1]) {
+      const wingGrad = g.createLinearGradient(0, 0, -18, s * 22);
+      wingGrad.addColorStop(0, '#4a5462');
+      wingGrad.addColorStop(1, '#20262f');
+      g.fillStyle = wingGrad;
+      g.strokeStyle = '#0c0e13';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(4, s * 5);
+      g.lineTo(-12, s * 24);
+      g.lineTo(-23, s * 21);
+      g.lineTo(-14, s * 3);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.strokeStyle = 'rgba(214,228,245,0.75)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(4, s * 5);
+      g.lineTo(-12, s * 24);
+      g.stroke();
+      g.fillStyle = '#d9a441';
+      g.beginPath();
+      g.arc(-10, s * 12, 1.6, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Hull: an elongated armoured hexagon in dark steel (lit top, dark belly).
+    const hullGrad = g.createLinearGradient(0, -10, 0, 10);
+    hullGrad.addColorStop(0, '#7c8798');
+    hullGrad.addColorStop(0.5, '#39424e');
+    hullGrad.addColorStop(1, '#1b202a');
+    g.fillStyle = hullGrad;
+    g.strokeStyle = '#0c0e13';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(27, 0);
+    g.lineTo(8, -8);
+    g.lineTo(-14, -9);
+    g.lineTo(-24, -4);
+    g.lineTo(-24, 4);
+    g.lineTo(-14, 9);
+    g.lineTo(8, 8);
     g.closePath();
     g.fill();
     g.stroke();
+    // Panel seams + brass rivets: the machine texture that survives shrinking.
+    g.strokeStyle = 'rgba(10,12,17,0.8)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(12, -7);
+    g.lineTo(12, 7);
+    g.moveTo(-12, -8.5);
+    g.lineTo(-12, 8.5);
+    g.stroke();
+    g.fillStyle = '#d9a441';
+    for (const [rx, ry] of [[16, -5], [16, 5], [-19, -5], [-19, 5]]) {
+      g.beginPath();
+      g.arc(rx, ry, 1.5, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Rim light along the upper hull edge.
+    g.strokeStyle = 'rgba(220,232,248,0.85)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(27, 0);
+    g.lineTo(8, -8);
+    g.lineTo(-14, -9);
+    g.stroke();
+    // Brass prow plate at the nose with a dark vent slot (the Dreadnought's
+    // prow language, shrunk): a spike of brass, not a white paper nose.
+    g.fillStyle = '#d9a441';
+    g.beginPath();
+    g.moveTo(28, -3.4);
+    g.lineTo(28, 3.4);
+    g.lineTo(17, 5);
+    g.lineTo(17, -5);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = '#0c0e13';
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.fillStyle = '#232830';
+    g.fillRect(20, -1.2, 6, 2.4);
+    // Thruster pods at the tail with cyan exhaust glints (the Weaver's pods).
+    for (const s of [-1, 1]) {
+      g.fillStyle = '#11151c';
+      g.beginPath();
+      g.arc(-23, s * 6, 4.4, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#0c0e13';
+      g.lineWidth = 1.5;
+      g.stroke();
+      g.fillStyle = '#7df9ff';
+      g.beginPath();
+      g.arc(-23, s * 6, 1.8, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Reactor housing: a steel ring around the ember core — the drone's heart,
+    // glowing in the Brute/Dreadnought vent colours (orange seam, hot centre).
+    const ringGrad = g.createLinearGradient(-10, -10, 10, 10);
+    ringGrad.addColorStop(0, '#646f7f');
+    ringGrad.addColorStop(0.5, '#282e38');
+    ringGrad.addColorStop(1, '#0f1217');
+    g.fillStyle = ringGrad;
+    g.beginPath();
+    g.arc(0, 0, 10, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(225,236,250,0.5)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.arc(0, 0, 9.3, -Math.PI * 0.95, -Math.PI * 0.15);
+    g.stroke();
+    g.shadowColor = '#ff591a';
+    g.shadowBlur = 11;
+    const coreGrad = g.createRadialGradient(0, 0, 0, 0, 0, 6.4);
+    coreGrad.addColorStop(0, '#fff3b0');
+    coreGrad.addColorStop(0.45, '#ffa02c');
+    coreGrad.addColorStop(1, '#c33d05');
+    g.fillStyle = coreGrad;
+    g.beginPath();
+    g.arc(0, 0, 6.4, 0, Math.PI * 2);
+    g.fill();
     g.shadowBlur = 0;
-    // Panel seam + rim light on the upper leading edge.
-    g.strokeStyle = 'rgba(77,10,24,0.7)';
-    g.lineWidth = 1.5;
-    g.beginPath();
-    g.moveTo(24, 0);
-    g.lineTo(-14, 0);
-    g.stroke();
-    g.strokeStyle = 'rgba(255,215,222,0.85)';
-    g.lineWidth = 1.5;
-    g.beginPath();
-    g.moveTo(28, 0);
-    g.lineTo(-6, -14);
-    g.stroke();
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.moveTo(28, 0);
-    g.lineTo(10, -5);
-    g.lineTo(10, 5);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#ffd7de';
-    g.beginPath();
-    g.arc(2, 0, 4, 0, Math.PI * 2);
-    g.fill();
   });
   // Weaver is now a MECHANICAL ember-drone (panel verdict: the six-petal flower
   // read as cartoon and clashed with the mechanical darts and neon ship). Hex
@@ -1189,10 +1285,14 @@ export function createRenderer(canvas, isBlurLayer) {
       ctx.fillText(ring.state === 'warn' ? 'SURGE INCOMING' : 'RING SURGE!', ring.cx, ring.cy - ring.r - 12);
       ctx.restore();
     }
-    // Salvage train: SEPARATE gold core orbs joined by a sagging energy cable.
-    // Panel verdict: the old per-step circles overlapped into one solid yellow
-    // caterpillar. Beads are every 3rd sample (the same sampling combat uses),
-    // so ~18px apart with visible gaps, and the cable sags between them.
+    // Salvage train: gold core orbs THREADED on a glowing energy cable.
+    // Round 4 (AI Studio): the old beads + hairline filament still read as
+    // thruster exhaust — a dotted yellow smear behind the ship. Now the cable
+    // is a bright three-layer energy conduit with pulse nodes running along
+    // it, and every bead is a RINGED core (dark seat + brass collar + gold
+    // fill + hot centre + cross glint, the loose cores' own language) — a
+    // chain of salvage on a live wire, never a puff of round explosion dots.
+    // Beads are every 3rd sample (the same sampling combat uses), ~18px apart.
     const train = state.train;
     const beads = [];
     for (let i = 0; i < train.length; i += 3) beads.push(train[i]);
@@ -1218,39 +1318,94 @@ export function createRenderer(canvas, isBlurLayer) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(125,249,255,0.30)';
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(125,249,255,0.35)';
+      ctx.lineWidth = 7;
       traceCable();
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(200,255,255,0.85)';
+      ctx.strokeStyle = 'rgba(125,249,255,0.55)';
+      ctx.lineWidth = 3.5;
+      traceCable();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(230,255,255,0.95)';
       ctx.lineWidth = 1.6;
       traceCable();
       ctx.stroke();
+      // Energy pulses: bright nodes riding the cable between the beads, phased
+      // by the clock, so the filament reads as a live conduit, not a rope.
+      ctx.fillStyle = 'rgba(220,255,255,0.9)';
+      for (let i = 1; i < beads.length; i += 1) {
+        const a = beads[i - 1];
+        const b = beads[i];
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const sag = 5 * Math.sin(i * 1.3);
+        const px = mx + (-dy / len) * sag * 0.5;
+        const py = my + (dx / len) * sag * 0.5;
+        const pulse = 0.55 + 0.45 * Math.sin(state.time * 7 - i * 1.1);
+        ctx.globalAlpha = pulse;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
       ctx.restore();
     }
+    // Bead halos first (additive), then the ringed cores themselves in normal
+    // blending: the dark seat and brass collar are what separate a threaded
+    // salvage core from a soft explosion dot.
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (let i = beads.length - 1; i >= 0; i -= 1) {
       const seg = beads[i];
       const a = 0.35 + (0.65 * (beads.length - i)) / beads.length;
-      // Halo, then a solid core with a hot centre — a bead, not a smear.
-      const halo = ctx.createRadialGradient(seg.x, seg.y, 0, seg.x, seg.y, 14);
+      const halo = ctx.createRadialGradient(seg.x, seg.y, 0, seg.x, seg.y, 15);
       halo.addColorStop(0, `rgba(255,217,77,${a * 0.8})`);
       halo.addColorStop(1, 'rgba(255,217,77,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(seg.x, seg.y, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `rgba(255,217,77,${a})`;
-      ctx.beginPath();
-      ctx.arc(seg.x, seg.y, 7.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `rgba(255,243,176,${a})`;
-      ctx.beginPath();
-      ctx.arc(seg.x, seg.y, 3, 0, Math.PI * 2);
+      ctx.arc(seg.x, seg.y, 15, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
+    for (let i = beads.length - 1; i >= 0; i -= 1) {
+      const seg = beads[i];
+      const a = 0.45 + (0.55 * (beads.length - i)) / beads.length;
+      ctx.save();
+      ctx.globalAlpha = a;
+      // Dark seat + brass collar ring.
+      ctx.fillStyle = '#4a3808';
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, 8.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d9a441';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, 8.6, 0, Math.PI * 2);
+      ctx.stroke();
+      // Gold body + hot centre.
+      ctx.fillStyle = '#ffd94d';
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff3b0';
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      // Cross glint: the loose salvage cores' sparkle, so train beads and
+      // pickups share one identity.
+      ctx.strokeStyle = 'rgba(255,243,176,0.9)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(seg.x, seg.y - 10);
+      ctx.lineTo(seg.x, seg.y + 10);
+      ctx.moveTo(seg.x - 10, seg.y);
+      ctx.lineTo(seg.x + 10, seg.y);
+      ctx.stroke();
+      ctx.restore();
+    }
     for (const core of state.cores) {
       const blink = core.life < 1 ? (Math.sin(core.t * 14) > 0 ? 1 : 0.35) : 1;
       ctx.save();

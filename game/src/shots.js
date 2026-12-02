@@ -8,21 +8,29 @@ import { STEP } from './config.js';
 import { autopilot } from './sim.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
-export const SHOT_SEEDS = { cover: 54, play: 7331, surge: 1, over: 17 };
+export const SHOT_SEEDS = { cover: 54, play: 4, surge: 1, over: 17 };
 
 const SCENES = {
   // Cover: an explosive climax frame (comet and/or shockwave in flight, chain hot,
   // ring surge live) — panel verdict: the old cover was WAVE 3 with no explosion
   // and half the frame empty.
   cover: { seed: 54, skill: 0.95, seconds: 180, wantWave: 5, wantChain: 4, wantRing: true, wantClimax: true },
-  play: { seed: 7331, skill: 0.9, seconds: 60, wantWave: 3, wantChain: 2 },
+  // Play seed 4 (round 4, probed 3 Dec): wave 3, chain x2, 11 enemies spread
+  // across all four quadrants and a SPLIT! popup — round 3's seed 7331 staged
+  // a frame with the fight piled into the bottom-left and the right half
+  // nearly empty (both panels: "2-play's right side is empty purple space").
+  play: { seed: 4, skill: 0.9, seconds: 60, wantWave: 3, wantChain: 2 },
   surge: { seed: 1, skill: 0.9, seconds: 120, wantWave: 3, wantRing: true, wantClimax: true },
   // SS4 is the GAME OVER screen again (round 3 panel verdict, both panels
   // convergent: deleting it broke Criterion #1). The autopilot plays a real run
-  // to its death — seed 17 / skill 0.7 dies on wave 5 at 25,535 points, 126
-  // kills, max chain x5 (staged path, probed 2 Dec 21:47 WIB) — and the frame
-  // shown is the death frame: GAME OVER + FINAL SCORE + stats over the blurred battle.
-  over: { seed: 17, skill: 0.7, seconds: 300, wantOver: true },
+  // to its death — seed 17 / skill 0.9 dies on wave 8 at 80,255 points, 306
+  // kills, max chain x6 (staged path, probed 3 Dec) — and the frame shown is
+  // the death frame: GAME OVER + FINAL SCORE + stats over the blurred battle.
+  // Round 4: the pilot skill rose 0.7 -> 0.9 so the completed run's final
+  // score (80,255, wave 8) sits ABOVE the cover frame's mid-run 52,585 at
+  // wave 6 — round 3's pairing (a 25,535 wave-5 final billed as NEW BEST
+  // under a cover already showing 52,585 on wave 6) contradicted itself.
+  over: { seed: 17, skill: 0.9, seconds: 300, wantOver: true },
 };
 
 function snapshot(state) {
