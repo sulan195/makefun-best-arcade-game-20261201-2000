@@ -67,16 +67,23 @@ export function waveBannerName(wave) {
 }
 
 /**
- * Per-wave art palette (cycles every 3 waves): a light wash over the whole field,
+ * Per-wave art palette (cycles every 6 waves): a light wash over the whole field,
  * the rim-light colour of the rocks, and the fog tint. Pure presentation — no
  * tuning number changes with the wave, so the game plays identically and only the
- * light changes (panel verdict: waves 3-7 looked identical).
+ * light changes. Round 3 (both panels): waves 3/4/6/8 looked identical with the
+ * old 3-palette cycle at ~0.06 alpha — six distinct hues at ~0.15 alpha, so
+ * adjacent waves are visibly different in a still screenshot.
  */
 export function wavePalette(wave) {
+  // Values: Gemini 4 Carbon bench, round 3 (stronger alphas + purer hues than
+  // the round-2 set, so adjacent waves read differently in a still).
   const palettes = [
-    { wash: 'rgba(255,170,60,0.07)', rockRim: '#ffd9a0', fog: 'rgba(185,127,46,0.10)' },
-    { wash: 'rgba(60,220,255,0.06)', rockRim: '#aee9ff', fog: 'rgba(29,95,110,0.12)' },
-    { wash: 'rgba(255,90,160,0.06)', rockRim: '#ffc2dd', fog: 'rgba(120,40,90,0.10)' },
+    { wash: 'rgba(245,176,24,0.16)', rockRim: '#ffd05c', fog: 'rgba(218,142,16,0.19)' },
+    { wash: 'rgba(20,210,245,0.16)', rockRim: '#66f0ff', fog: 'rgba(12,168,215,0.19)' },
+    { wash: 'rgba(240,36,158,0.17)', rockRim: '#ff6cca', fog: 'rgba(198,22,132,0.20)' },
+    { wash: 'rgba(32,224,108,0.16)', rockRim: '#68ffa2', fog: 'rgba(18,178,82,0.19)' },
+    { wash: 'rgba(132,56,255,0.18)', rockRim: '#b684ff', fog: 'rgba(104,36,224,0.21)' },
+    { wash: 'rgba(242,46,24,0.18)', rockRim: '#ff6e4e', fog: 'rgba(198,28,14,0.21)' },
   ];
   return palettes[(wave - 1) % palettes.length];
 }

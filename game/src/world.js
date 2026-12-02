@@ -141,7 +141,7 @@ export function createWorld(random) {
   }
 
   // Popups must never stack on each other or cover the ship: every popup is pushed
-  // at least 26px clear of the player and re-stacked vertically until it is clear of
+  // at least 48px clear of the player and re-stacked vertically until it is clear of
   // every live popup (panel verdict: popups piled into unreadable text over the ship).
   function popup(x, y, text, color, size) {
     const p = state.player;
@@ -156,8 +156,10 @@ export function createWorld(random) {
       const dx = px - p.x;
       const dy = py - p.y;
       const d = Math.hypot(dx, dy);
-      if (d < 30) {
-        const push = (30 - d) / (d || 1);
+      // Round 3: a 30px push still let a wide pill (+100, ~60px half-width)
+      // cover the ship sprite. 48px clears the pill edge past the hull.
+      if (d < 48) {
+        const push = (48 - d) / (d || 1);
         px += dx * push;
         py += dy * push;
         px = Math.max(half, Math.min(FIELD.width - half, px));
@@ -173,15 +175,15 @@ export function createWorld(random) {
       if (py < 104) py = Math.min(FIELD.height - 24, py + 46 + tries * 22);
     }
     // Final guard (Luna review, verified): the clamp above can pull a popup back
-    // within 26px of the ship when the player hugs the top edge, and the loop can
-    // run out of tries while still clashing. Re-place at exactly 30px in the first
+    // within 48px of the ship when the player hugs the top edge, and the loop can
+    // run out of tries while still clashing. Re-place at exactly 48px in the first
     // in-bounds direction, or drop the popup — a missing "+50" beats unreadable text.
-    if (p && p.alive && Math.hypot(px - p.x, py - p.y) < 26) {
+    if (p && p.alive && Math.hypot(px - p.x, py - p.y) < 48) {
       const cands = [
-        [p.x, p.y + 30],
-        [p.x, p.y - 30],
-        [p.x + 30, p.y],
-        [p.x - 30, p.y],
+        [p.x, p.y + 48],
+        [p.x, p.y - 48],
+        [p.x + 48, p.y],
+        [p.x - 48, p.y],
       ];
       let placed = false;
       for (const [cx, cy] of cands) {
@@ -783,6 +785,33 @@ export function createWorld(random) {
       const pp = state.popups[i];
       pp.life -= dt;
       pp.y -= 34 * dt;
+      // Round 3: a popup placed clear of the ship can end up under it a moment
+      // later when the ship flies into it (cover frame: a fading +200 sat on
+      // the hull). Keep the 48px clearance true every step, not just at spawn.
+      const p = state.player;
+      if (p && p.alive) {
+        const dx = pp.x - p.x;
+        const dy = pp.y - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 48 && d > 0.01) {
+          const push = (48 - d) / d;
+          pp.x += dx * push;
+          pp.y += dy * push;
+        } else if (d <= 0.01) {
+          pp.y -= 48;
+        }
+        const half = Math.min(Math.ceil(pp.text.length * pp.size * 0.36) + 10, FIELD.width / 2 - 10);
+        pp.x = Math.max(half, Math.min(FIELD.width - half, pp.x));
+        pp.y = Math.max(104, Math.min(FIELD.height - 24, pp.y));
+        // GPT-OSS 120B review (verified): the clamp above can pull a dodged
+        // popup back within 48px when the player hugs an edge (top edge: the
+        // straight-up push lands above y=104 and gets clamped back onto the
+        // ship). Drop it instead — a missing "+50" beats unreadable text.
+        if (Math.hypot(pp.x - p.x, pp.y - p.y) < 48) {
+          state.popups.splice(i, 1);
+          continue;
+        }
+      }
       if (pp.life <= 0) state.popups.splice(i, 1);
     }
     for (const d of state.dust) {

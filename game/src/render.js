@@ -44,7 +44,7 @@ function outline(g, color, width) {
   g.stroke();
 }
 
-export function createRenderer(canvas) {
+export function createRenderer(canvas, isBlurLayer) {
   const ctx = canvas.getContext('2d');
   let dpr = 1;
 
@@ -55,6 +55,13 @@ export function createRenderer(canvas) {
   }
   resize();
   window.addEventListener('resize', resize);
+
+  // Offscreen renderer for the game-over backdrop: the world is painted there,
+  // then blitted back blurred + dimmed, so the GAME OVER panel floats over a
+  // recognisable but unreadable battle (round 3 panel verdict). The blur layer
+  // itself never builds one (isBlurLayer guard — no recursion).
+  const blurCanvas = isBlurLayer ? null : makeCanvas(FIELD.width, FIELD.height);
+  const blurRenderer = isBlurLayer ? null : createRenderer(blurCanvas, true);
 
   // ---- background: one painted nebula + two parallax star layers ----
   const bg = makeCanvas(FIELD.width, FIELD.height);
@@ -449,65 +456,126 @@ export function createRenderer(canvas) {
     g.arc(0, 0, 3, 0, Math.PI * 2);
     g.fill();
   });
-  // Brute: a huge jagged star with armoured plates and one glaring eye — by far the
-  // biggest silhouette in the field, so it can never be mistaken for a dart.
-  // Layered material: crimson radial gradient + rim light on the upper spikes.
+  // Brute: a huge jagged star with armoured plates and a recessed reactor vent —
+  // by far the biggest silhouette in the field, so it can never be mistaken for
+  // a dart. Round 3 (both panels): the old "one glaring eye" (white circle +
+  // black pupil) read as a cartoon eyeball. The centre is now machinery: a
+  // steel reactor housing, radial spokes, a hex core-bolt with a glowing slit
+  // vent. Design draft: Gemini 4 Carbon (agy, round 3); geometry scaled 1.2x
+  // to fill the 160px canvas, verified by Muse against the render.
   const bruteSprite = sprite(160, (g) => {
-    g.shadowColor = '#ff2e4d';
-    g.shadowBlur = 16;
-    const starGrad = g.createRadialGradient(-14, -16, 6, 0, 0, 60);
-    starGrad.addColorStop(0, '#e5385a');
-    starGrad.addColorStop(0.6, '#a31328');
-    starGrad.addColorStop(1, '#5e0818');
-    g.fillStyle = starGrad;
-    g.strokeStyle = '#3d050f';
-    g.lineWidth = 4;
-    g.lineJoin = 'round';
+    g.scale(1.2, 1.2);
+    g.save();
     g.beginPath();
-    for (let i = 0; i < 12; i += 1) {
-      const a = (i / 12) * Math.PI * 2;
-      const r = i % 2 === 0 ? 58 : 42;
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r;
-      if (i === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI) / 12;
+      const r = i % 2 ? (i === 1 || i === 23 ? 26 : 24) : (i === 0 ? 43 : i % 4 === 0 ? 40 : 35);
+      if (i) g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      else g.moveTo(r, 0);
     }
+    g.closePath();
+    const hull = g.createRadialGradient(-12, -12, 4, 0, 0, 43);
+    hull.addColorStop(0, '#e23d44');
+    hull.addColorStop(0.58, '#99151e');
+    hull.addColorStop(1, '#3a060b');
+    g.shadowColor = 'rgba(255, 38, 48, 0.75)';
+    g.shadowBlur = 22;
+    g.fillStyle = hull;
+    g.fill();
+    g.shadowBlur = 0;
+    // Rim light: pale top-left fading to dark, brass mid-tone.
+    const rim = g.createLinearGradient(-40, -40, 40, 40);
+    rim.addColorStop(0, 'rgba(255, 200, 180, 0.78)');
+    rim.addColorStop(0.45, 'rgba(217, 164, 65, 0.30)');
+    rim.addColorStop(1, 'rgba(12, 2, 5, 0.92)');
+    g.lineJoin = 'miter';
+    g.miterLimit = 5;
+    g.strokeStyle = rim;
+    g.lineWidth = 2;
+    g.stroke();
+    // Armoured plates: a dark ring + six radial seams between the spikes.
+    g.strokeStyle = 'rgba(20, 3, 7, 0.78)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(0, 0, 23, 0, Math.PI * 2);
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3 + Math.PI / 6;
+      g.moveTo(Math.cos(a) * 18.5, Math.sin(a) * 18.5);
+      g.lineTo(Math.cos(a) * 35, Math.sin(a) * 35);
+    }
+    g.stroke();
+    // Brass prow spike at the nose (+X).
+    g.fillStyle = '#d9a441';
+    g.beginPath();
+    g.moveTo(42, 0);
+    g.lineTo(26, -5);
+    g.lineTo(29, 0);
+    g.lineTo(26, 5);
     g.closePath();
     g.fill();
     g.stroke();
-    g.shadowBlur = 0;
-    // Rim light on the upper-left spikes (light from the lantern-moth's side).
-    g.strokeStyle = 'rgba(255,143,165,0.75)';
-    g.lineWidth = 2;
+    // Reactor housing: steel ring, dark pit, six spokes, brass rivets.
+    const ring = g.createLinearGradient(-19, -19, 19, 19);
+    ring.addColorStop(0, '#626c7a');
+    ring.addColorStop(0.5, '#272c35');
+    ring.addColorStop(1, '#0f1217');
+    g.fillStyle = ring;
     g.beginPath();
-    g.arc(0, 0, 56, -2.6, -1.2);
+    g.arc(0, 0, 18.5, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(225, 236, 250, 0.52)';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.arc(0, 0, 17.8, -Math.PI * 0.95, -Math.PI * 0.15);
     g.stroke();
-    // Armoured plates: darker arcs between the spikes.
-    g.strokeStyle = 'rgba(61,5,15,0.85)';
-    g.lineWidth = 6;
-    for (let i = 0; i < 6; i += 1) {
-      const a0 = (i / 6) * Math.PI * 2 + 0.18;
-      g.beginPath();
-      g.arc(0, 0, 46, a0, a0 + 0.7);
-      g.stroke();
+    const pit = g.createRadialGradient(0, 0, 2, 0, 0, 13.5);
+    pit.addColorStop(0, '#56180e');
+    pit.addColorStop(0.65, '#16080a');
+    pit.addColorStop(1, '#07090d');
+    g.fillStyle = pit;
+    g.beginPath();
+    g.arc(0, 0, 13.2, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#3d4552';
+    g.lineWidth = 2.4;
+    g.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      g.moveTo(Math.cos(a) * 7, Math.sin(a) * 7);
+      g.lineTo(Math.cos(a) * 13.2, Math.sin(a) * 13.2);
     }
-    g.fillStyle = '#ff2e4d';
+    g.stroke();
+    g.fillStyle = '#d9a441';
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4 + Math.PI / 8;
+      g.beginPath();
+      g.arc(Math.cos(a) * 15.8, Math.sin(a) * 15.8, 1.35, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Hex core-bolt with a glowing slit vent (the reactor's mouth, not an eye).
     g.beginPath();
-    g.arc(0, 0, 34, 0, Math.PI * 2);
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      if (k) g.lineTo(Math.cos(a) * 8.2, Math.sin(a) * 8.2);
+      else g.moveTo(8.2, 0);
+    }
+    g.closePath();
+    g.fillStyle = '#222730';
     g.fill();
-    // One glaring eye: pale ring, dark pupil, white glint.
-    g.fillStyle = '#ffd7de';
-    g.beginPath();
-    g.arc(0, 0, 15, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#3d050f';
-    g.beginPath();
-    g.arc(2, 0, 7, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.arc(4, -3, 2.5, 0, Math.PI * 2);
-    g.fill();
+    g.strokeStyle = '#d9a441';
+    g.lineWidth = 1.4;
+    g.stroke();
+    g.shadowColor = '#ff591a';
+    g.shadowBlur = 10;
+    g.fillStyle = '#ffa02c';
+    g.fillRect(-5.2, -1.6, 10.4, 3.2);
+    g.fillStyle = '#fff0b8';
+    g.fillRect(-4.2, -0.7, 8.4, 1.4);
+    g.shadowBlur = 0;
+    g.fillStyle = '#181c23';
+    g.fillRect(-2.1, -2.1, 1.2, 4.2);
+    g.fillRect(0.9, -2.1, 1.2, 4.2);
+    g.restore();
   });
   const coreSprite = sprite(48, (g) => {
     glowCircle(g, 20, 'rgba(255,217,77,0.95)', 'rgba(255,217,77,0)');
@@ -608,80 +676,160 @@ export function createRenderer(canvas) {
     g.stroke();
   });
   // Dreadnought: the boss-lite peak threat (wave 6+). A toothed steel ring around a
-  // crimson armoured disc, one huge glaring eye, brass teeth, rivets and a magenta
-  // rim — the largest silhouette in the game, impossible to mistake for a brute.
-  const dreadSprite = sprite(208, (g) => {
-    g.lineJoin = 'round';
-    g.shadowColor = '#ff2e7a';
-    g.shadowBlur = 18;
-    // Toothed outer ring: dark steel with brass teeth.
-    g.fillStyle = '#2b2f47';
-    g.strokeStyle = '#d9a441';
-    g.lineWidth = 3;
+  // crimson armoured disc with a recessed reactor vent — the largest silhouette in
+  // the game, impossible to mistake for a brute. Round 3 (both panels): the old
+  // "one huge eye" (white circle + black pupil + glint) read as a cartoon
+  // eyeball. The centre is now machinery: a steel reactor housing, radial spokes,
+  // a hex core-bolt with a triple-slit vent grille. Design draft: Gemini 4
+  // Carbon (agy, round 3); geometry scaled 1.6x onto a 272px canvas so the teeth
+  // keep their old ~90px reach, verified by Muse against the render.
+  const dreadSprite = sprite(272, (g) => {
+    g.scale(1.6, 1.6);
+    g.save();
+    // Toothed outer ring: 16 gear teeth in dark steel with a brass edge.
     g.beginPath();
-    for (let i = 0; i < 24; i += 1) {
-      const a = (i / 24) * Math.PI * 2;
-      const r = i % 2 === 0 ? 92 : 78;
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r;
-      if (i === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      const p = [[-0.14, 49.5], [-0.09, 56.5], [0.09, 56.5], [0.14, 49.5]];
+      for (let j = 0; j < 4; j++) {
+        const x = Math.cos(a + p[j][0]) * p[j][1];
+        const y = Math.sin(a + p[j][0]) * p[j][1];
+        if (i || j) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
     }
+    g.closePath();
+    const steel = g.createRadialGradient(-18, -18, 8, 0, 0, 58);
+    steel.addColorStop(0, '#8d98a7');
+    steel.addColorStop(0.55, '#48515e');
+    steel.addColorStop(1, '#1b2027');
+    g.shadowColor = 'rgba(255, 42, 36, 0.62)';
+    g.shadowBlur = 26;
+    g.fillStyle = steel;
+    g.fill();
+    g.shadowBlur = 0;
+    const rim = g.createLinearGradient(-56, -56, 56, 56);
+    rim.addColorStop(0, 'rgba(225, 238, 255, 0.68)');
+    rim.addColorStop(0.48, 'rgba(217, 164, 65, 0.28)');
+    rim.addColorStop(1, 'rgba(8, 10, 14, 0.92)');
+    g.strokeStyle = rim;
+    g.lineWidth = 2;
+    g.stroke();
+    // Inner disc: crimson gradient, lit from the top-left.
+    const disc = g.createRadialGradient(-14, -14, 5, 0, 0, 41);
+    disc.addColorStop(0, '#d63339');
+    disc.addColorStop(0.62, '#84121a');
+    disc.addColorStop(1, '#330508');
+    g.fillStyle = disc;
+    g.beginPath();
+    g.arc(0, 0, 40.5, 0, Math.PI * 2);
+    g.fill();
+    // Armour plates: ring seams + eight radial spokes to the teeth.
+    g.strokeStyle = 'rgba(18, 3, 6, 0.8)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.arc(0, 0, 40.5, 0, Math.PI * 2);
+    g.moveTo(32.5, 0);
+    g.arc(0, 0, 32.5, 0, Math.PI * 2);
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4 + Math.PI / 16;
+      g.moveTo(Math.cos(a) * 25, Math.sin(a) * 25);
+      g.lineTo(Math.cos(a) * 49.5, Math.sin(a) * 49.5);
+    }
+    g.stroke();
+    // Brass prow plate at the nose (+X) with a dark vent slot.
+    g.fillStyle = '#d9a441';
+    g.beginPath();
+    g.moveTo(55.5, -4.2);
+    g.lineTo(55.5, 4.2);
+    g.lineTo(38, 6.4);
+    g.lineTo(38, -6.4);
     g.closePath();
     g.fill();
     g.stroke();
-    g.shadowBlur = 0;
-    // Inner disc: crimson gradient, lit from the top-left.
-    const discGrad = g.createRadialGradient(-16, -18, 8, 0, 0, 66);
-    discGrad.addColorStop(0, '#ff5c8a');
-    discGrad.addColorStop(0.55, '#b3123f');
-    discGrad.addColorStop(1, '#5e0818');
-    g.fillStyle = discGrad;
-    g.strokeStyle = '#3d050f';
-    g.lineWidth = 3;
-    g.beginPath();
-    g.arc(0, 0, 62, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-    // Armour plates: darker arcs between rivets.
-    g.strokeStyle = 'rgba(61,5,15,0.85)';
-    g.lineWidth = 6;
-    for (let i = 0; i < 6; i += 1) {
-      const a0 = (i / 6) * Math.PI * 2 + 0.18;
-      g.beginPath();
-      g.arc(0, 0, 50, a0, a0 + 0.7);
-      g.stroke();
-    }
-    // Rivets around the disc.
+    g.fillStyle = '#232830';
+    g.fillRect(41, -1.5, 11, 3);
+    // Rivets around the disc (skip the nose, where the prow plate sits).
     g.fillStyle = '#d9a441';
-    for (let i = 0; i < 8; i += 1) {
-      const a = (i / 8) * Math.PI * 2;
+    for (let k = 1; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
       g.beginPath();
-      g.arc(Math.cos(a) * 56, Math.sin(a) * 56, 2.5, 0, Math.PI * 2);
+      g.arc(Math.cos(a) * 45, Math.sin(a) * 45, 1.75, 0, Math.PI * 2);
       g.fill();
     }
-    // One huge eye: pale ring, dark pupil, white glint, magenta glow.
-    g.shadowColor = '#ff2e7a';
-    g.shadowBlur = 16;
-    g.fillStyle = '#ffd7de';
+    // Reactor housing: steel ring, dark pit, glowing ember seam, spokes.
+    const ring = g.createLinearGradient(-25, -25, 25, 25);
+    ring.addColorStop(0, '#646f7f');
+    ring.addColorStop(0.5, '#282e38');
+    ring.addColorStop(1, '#0f1217');
+    g.fillStyle = ring;
     g.beginPath();
-    g.arc(0, 0, 24, 0, Math.PI * 2);
+    g.arc(0, 0, 25, 0, Math.PI * 2);
     g.fill();
-    g.shadowBlur = 0;
-    g.fillStyle = '#3d050f';
+    g.strokeStyle = 'rgba(225, 238, 255, 0.55)';
+    g.lineWidth = 1.5;
     g.beginPath();
-    g.arc(2, 0, 12, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.arc(6, -5, 4, 0, Math.PI * 2);
-    g.fill();
-    // Rim light on the upper-left ring.
-    g.strokeStyle = 'rgba(255,179,200,0.8)';
-    g.lineWidth = 2.5;
-    g.beginPath();
-    g.arc(0, 0, 90, -2.5, -1.1);
+    g.arc(0, 0, 24.2, -Math.PI * 0.95, -Math.PI * 0.15);
     g.stroke();
+    const pit = g.createRadialGradient(0, 0, 3, 0, 0, 19);
+    pit.addColorStop(0, '#5c1a0e');
+    pit.addColorStop(0.65, '#19080a');
+    pit.addColorStop(1, '#07090d');
+    g.fillStyle = pit;
+    g.beginPath();
+    g.arc(0, 0, 18.8, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(255, 102, 32, 0.45)';
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.arc(0, 0, 14.2, 0, Math.PI * 2);
+    g.stroke();
+    // Spokes + one vertical grille bar across the pit.
+    g.strokeStyle = '#3c4452';
+    g.lineWidth = 2.6;
+    g.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      g.moveTo(Math.cos(a) * 9.5, Math.sin(a) * 9.5);
+      g.lineTo(Math.cos(a) * 18.8, Math.sin(a) * 18.8);
+    }
+    g.stroke();
+    g.fillStyle = '#2b323d';
+    g.fillRect(-3.6, -18.8, 7.2, 37.6);
+    // Rivets around the housing.
+    g.fillStyle = '#d9a441';
+    for (let k = 0; k < 12; k++) {
+      const a = (k * Math.PI) / 6;
+      g.beginPath();
+      g.arc(Math.cos(a) * 21.8, Math.sin(a) * 21.8, 1.45, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Hex core-bolt with a triple-slit vent grille (the reactor's mouth).
+    g.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      if (k) g.lineTo(Math.cos(a) * 10.5, Math.sin(a) * 10.5);
+      else g.moveTo(10.5, 0);
+    }
+    g.closePath();
+    g.fillStyle = '#222730';
+    g.fill();
+    g.strokeStyle = '#d9a441';
+    g.lineWidth = 1.7;
+    g.stroke();
+    g.shadowColor = '#ff5a18';
+    g.shadowBlur = 11;
+    g.fillStyle = '#ffa22e';
+    g.fillRect(-5.2, -4.0, 10.4, 1.8);
+    g.fillRect(-6.4, -0.9, 12.8, 1.8);
+    g.fillRect(-5.2, 2.2, 10.4, 1.8);
+    g.fillStyle = '#fff2be';
+    g.fillRect(-5.4, -0.45, 10.8, 0.9);
+    g.shadowBlur = 0;
+    g.fillStyle = '#171b22';
+    g.fillRect(-2.4, -4.5, 1.3, 9.0);
+    g.fillRect(1.1, -4.5, 1.3, 9.0);
+    g.restore();
   });
   // Gold Comet: a cratered golden head, not a debug ball — health is shown as pips
   // under a "GOLD COMET" label by the draw code, never as a number on the sprite.
@@ -815,16 +963,24 @@ export function createRenderer(canvas) {
     ctx.font = `800 22px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.fillText(`WAVE ${Math.max(1, state.wave)}`, FIELD.width - 98, 42);
-    // Bottom-left: dash cooldown + hints.
+    // Bottom-left: dash cooldown + hints. The hints sit on a dark pill (like the
+    // popups and the CHAIN banner): a dart flying behind the text must never be
+    // able to bury the letters (round 3: three darts sat on "WASD move..." in 2-play).
     ctx.textAlign = 'left';
-    ctx.fillStyle = PALETTE.muted;
     ctx.font = `600 12px ${FONT}`;
+    const hintText = 'WASD move · mouse aim · hold fire · SHIFT dash · P pause';
+    const hintW = ctx.measureText(hintText).width;
+    ctx.fillStyle = 'rgba(10,13,31,0.72)';
+    ctx.beginPath();
+    ctx.roundRect(10, FIELD.height - 48, hintW + 20, 40, 6);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.muted;
     const dashFrac = 1 - p.dashCd / 1.4;
     ctx.fillText(`DASH ${p.dashCd <= 0 ? 'READY' : `${Math.ceil(p.dashCd * 10) / 10}s`}`, 18, FIELD.height - 34);
     ctx.fillStyle = p.dashCd <= 0 ? '#7df9ff' : 'rgba(154,163,199,0.5)';
     ctx.fillRect(18, FIELD.height - 28, 90 * Math.max(0, dashFrac), 4);
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('WASD move · mouse aim · hold fire · SHIFT dash · P pause', 18, FIELD.height - 12);
+    ctx.fillText(hintText, 18, FIELD.height - 12);
     // Chain label when hot — on a dark pill, so a dart flying behind it can never
     // crowd the letters (panel verdict: a dart nose covered the banner text).
     if (state.chain >= 4) {
@@ -944,10 +1100,14 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
-    // Per-wave light: a faint wash over the whole field, so wave 5 is not lit
-    // exactly like wave 3 (presentation only — no tuning number changes).
+    // Per-wave light: a strong wash + a full-field fog tint over the whole field,
+    // so wave 5 is not lit exactly like wave 3 (presentation only — no tuning
+    // number changes). Round 3: the old ~0.06 wash was invisible in stills, so
+    // the six palettes now carry ~0.15 wash + ~0.18 fog tint in distinct hues.
     const pal = wavePalette(Math.max(1, state.wave || 1));
     ctx.fillStyle = pal.wash;
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    ctx.fillStyle = pal.fog;
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
   }
 
@@ -958,8 +1118,8 @@ export function createRenderer(canvas) {
       // Wave-tinted rim light (light direction fixed, colour cycles per wave).
       ctx.save();
       ctx.strokeStyle = pal.rockRim;
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.8;
+      ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(rock.x, rock.y, rock.r * 0.92, -2.6, -0.9);
       ctx.stroke();
@@ -1405,6 +1565,19 @@ export function createRenderer(canvas) {
     const sh = state.shake * state.shake * 13;
     const ox = Math.sin(state.time * 91.7) * sh;
     const oy = Math.cos(state.time * 113.3) * sh;
+    if (screen === SCREEN_OVER) {
+      // Blurred battle backdrop: the live world (HUD included) is painted into
+      // the offscreen layer, then blitted back blurred under the game-over
+      // panel — the battle stays recognisable, the text stays clean.
+      blurRenderer.draw(state, SCREEN_PLAY, best);
+      ctx.save();
+      ctx.filter = 'blur(7px)';
+      ctx.drawImage(blurCanvas, 0, 0, FIELD.width, FIELD.height);
+      ctx.restore();
+      ctx.drawImage(vignette, 0, 0);
+      drawOver(state, best);
+      return;
+    }
     ctx.save();
     ctx.translate(ox, oy);
     drawBackground(state);
@@ -1420,7 +1593,6 @@ export function createRenderer(canvas) {
     ctx.restore();
     ctx.drawImage(vignette, 0, 0);
     if (screen === SCREEN_TITLE) drawTitle(state, best);
-    else if (screen === SCREEN_OVER) drawOver(state, best);
     else if (screen === SCREEN_PAUSED) drawPaused();
   }
 

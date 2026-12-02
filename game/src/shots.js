@@ -17,10 +17,12 @@ const SCENES = {
   cover: { seed: 54, skill: 0.95, seconds: 180, wantWave: 5, wantChain: 4, wantRing: true, wantClimax: true },
   play: { seed: 7331, skill: 0.9, seconds: 60, wantWave: 3, wantChain: 2 },
   surge: { seed: 1, skill: 0.9, seconds: 120, wantWave: 3, wantRing: true, wantClimax: true },
-  // SS4 is no longer a GAME OVER typography screen (panel verdict: a wasted slot).
-  // It stages late-game escalation: wave 7 with the dreadnought boss-lite, ring
-  // surge and comet — the peak threat that separates wave 7 from wave 3.
-  over: { seed: 17, skill: 0.9, seconds: 300, wantWave: 7, wantChain: 3, wantRing: true, wantDread: true },
+  // SS4 is the GAME OVER screen again (round 3 panel verdict, both panels
+  // convergent: deleting it broke Criterion #1). The autopilot plays a real run
+  // to its death — seed 17 / skill 0.7 dies on wave 5 at 25,535 points, 126
+  // kills, max chain x5 (staged path, probed 2 Dec 21:47 WIB) — and the frame
+  // shown is the death frame: GAME OVER + FINAL SCORE + stats over the blurred battle.
+  over: { seed: 17, skill: 0.7, seconds: 300, wantOver: true },
 };
 
 function snapshot(state) {
@@ -74,9 +76,48 @@ export function frameScore(state) {
   for (const pt of state.particles) countIn(pt.x, pt.y);
   for (const r of state.rocks) countIn(r.x, r.y);
   score += Math.min(3, Math.min(...quad)) * 12;
-  // Any popup still crowding the ship is a defect, not a feature.
+  // Any popup still crowding the ship is a defect, not a feature (round 3:
+  // the ship silhouette sank under a +100 pill + explosion smoke in 2-play,
+  // so the clearance is 70px and the penalty is heavy, not a token -10).
   for (const pp of state.popups) {
-    if (p && Math.hypot(pp.x - p.x, pp.y - p.y) < 40) score -= 10;
+    if (p && Math.hypot(pp.x - p.x, pp.y - p.y) < 70) score -= 30;
+  }
+  // An explosion bloom centred on the ship hides the ship itself. The penalty
+  // must beat the +30 climax bonus a flash earns, or a bloom on the hull
+  // would still rank as a good frame. Radius follows the flash itself
+  // (GPT-OSS 120B review): a big death bloom covers the ship from farther out.
+  for (const f of state.flashes || []) {
+    if (p && Math.hypot(f.x - p.x, f.y - p.y) < Math.max(90, f.r || 0)) score -= 40;
+  }
+  // Popups piling on each other (round 3: a fading +200 sat on top of +40 x4
+  // in 1-cover) and popups crossing the CHAIN banner band.
+  for (let i = 0; i < state.popups.length; i += 1) {
+    for (let j = i + 1; j < state.popups.length; j += 1) {
+      if (Math.hypot(state.popups[i].x - state.popups[j].x, state.popups[i].y - state.popups[j].y) < 45) score -= 15;
+    }
+    if (state.chain >= 4 && state.popups[i].y > 88 && state.popups[i].y < 126 && Math.abs(state.popups[i].x - 640) < 340) score -= 25;
+  }
+  // The footer strip (y > 672, left half) holds the control hints: a salvage
+  // filament, a dart or a train bead crossing it buries the text (round 3:
+  // filament through "WASD move..." and darts behind it in 2-play).
+  let footerHits = 0;
+  for (const seg of state.train || []) {
+    if (seg.y > 672 && seg.x < 600) footerHits += 1;
+  }
+  score -= Math.min(45, footerHits * 15);
+  let footerEnemies = 0;
+  for (const e of state.enemies) {
+    if (e.y > 672 && e.x < 600) footerEnemies += 1;
+  }
+  score -= Math.min(75, footerEnemies * 25);
+  // A surge ring's label must not sit on a popup (round 3: the yellow ring cut
+  // the "+50 x5" text in 4-over).
+  if (state.ring) {
+    const lx = state.ring.cx;
+    const ly = state.ring.cy - state.ring.r - 12;
+    for (const pp of state.popups) {
+      if (Math.hypot(pp.x - lx, pp.y - ly) < 50) score -= 25;
+    }
   }
   return score;
 }
