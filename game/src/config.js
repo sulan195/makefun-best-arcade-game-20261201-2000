@@ -109,7 +109,7 @@ export const FX = {
   shakeHit: 0.55,
   shakeBrute: 1.0,
   shakeDeath: 1.0,
-  dustCount: 130,
+  dustCount: 170,
   ghostCount: 4,
 };
 

@@ -27,18 +27,41 @@ function restore(world, snap) {
   Object.assign(state, snap);
 }
 
-/** How photogenic a frame is: enemies, particles, popups, chain heat, a comet. */
-function frameScore(state) {
-  return (
+/** How photogenic a frame is. Centre staging and spread-out action win; popup
+ * pile-ups no longer score (the old formula rewarded the exact frames both panels
+ * condemned). Quadrant density: every quadrant must hold action, or the frame reads
+ * as an empty arena. */
+export function frameScore(state) {
+  const p = state.player;
+  let score =
     state.enemies.length * 10 +
     state.particles.length * 0.7 +
-    state.popups.length * 12 +
+    Math.min(state.popups.length, 3) * 12 +
     state.chain * 14 +
     state.wave * 4 +
     (state.comet ? 40 : 0) +
     (state.ring ? 30 : 0) +
-    state.cores.length * 4
-  );
+    state.cores.length * 4;
+  // Centre staging: the ship and the fight belong in the middle of the frame.
+  if (p && p.x > 320 && p.x < 960 && p.y > 180 && p.y < 540) score += 120;
+  // Kind variety: a frame showing darts AND weavers AND splitters proves the game.
+  const kinds = new Set(state.enemies.map((e) => e.kind));
+  score += Math.min(4, kinds.size) * 15;
+  // Quadrant density: the sparsest quadrant caps the bonus.
+  const quad = [0, 0, 0, 0];
+  const countIn = (x, y) => {
+    quad[(x >= 640 ? 1 : 0) + (y >= 360 ? 2 : 0)] += 1;
+  };
+  for (const e of state.enemies) countIn(e.x, e.y);
+  for (const c of state.cores) countIn(c.x, c.y);
+  for (const pt of state.particles) countIn(pt.x, pt.y);
+  for (const r of state.rocks) countIn(r.x, r.y);
+  score += Math.min(3, Math.min(...quad)) * 12;
+  // Any popup still crowding the ship is a defect, not a feature.
+  for (const pp of state.popups) {
+    if (p && Math.hypot(pp.x - p.x, pp.y - p.y) < 40) score -= 10;
+  }
+  return score;
 }
 
 /**
@@ -58,6 +81,15 @@ export function stageShot(name, world) {
   // job (main.js passes a seeded random); here we only play forward.
   let bestSnap = null;
   let bestScore = -1;
+  // Fallback tier: the densest action frame from ANY wave, so a run that dies early
+  // still leaves a real action frame — a cover/play/surge shot must never be a
+  // game-over frame (that exact failure shipped once before this guard existed).
+  let bestAnySnap = null;
+  let bestAnyScore = -1;
+  // Last-resort tier: the most recent live frame with no enemy minimum — a run that
+  // dies in wave 1 before four enemies exist still leaves a playable frame, never a
+  // game-over snapshot (Luna review: the any-wave tier alone did not guarantee this).
+  let bestAliveSnap = null;
   // Candidacy starts a wave before the target, so a run that dies early still leaves a
   // dense action frame; the frame score itself ranks chain, ring, comet and density.
   const minWave = scene.wantWave ? scene.wantWave - 1 : 1;
@@ -70,7 +102,15 @@ export function stageShot(name, world) {
       done = true;
       break;
     }
-    const candidate = state.waveState === 'active' && state.wave >= minWave && state.player.alive;
+    if (!scene.wantOver && state.player.alive && step % 30 === 0) {
+      bestAliveSnap = snapshot(state);
+    }
+    const candidate =
+      state.waveState === 'active' &&
+      state.wave >= minWave &&
+      state.player.alive &&
+      // A climax frame needs a real fight in it, not one stray drone.
+      state.enemies.length >= 4;
     if (candidate) {
       const score = frameScore(state);
       if (score > bestScore) {
@@ -78,8 +118,17 @@ export function stageShot(name, world) {
         bestSnap = snapshot(state);
       }
     }
+    if (!scene.wantOver && state.waveState === 'active' && state.player.alive && state.enemies.length >= 4) {
+      const score = frameScore(state);
+      if (score > bestAnyScore) {
+        bestAnyScore = score;
+        bestAnySnap = snapshot(state);
+      }
+    }
     if (state.over) done = true;
   }
+  if (!bestSnap) bestSnap = bestAnySnap;
+  if (!bestSnap) bestSnap = bestAliveSnap;
   if (!bestSnap) bestSnap = snapshot(state);
   restore(world, bestSnap);
   const over = world.state.over || world.state.player.lives === 0;

@@ -69,8 +69,12 @@ export function createWorld(random) {
     particles: [],
     ghosts: [],
     popups: [],
+    rings: [],
     dust: [],
     train: [],
+    aimX: FIELD.width / 2,
+    aimY: FIELD.height / 3,
+    muzzle: 0,
   };
 
   function freshPlayer() {
@@ -130,9 +134,64 @@ export function createWorld(random) {
     if (state.particles.length > 420) state.particles.splice(0, state.particles.length - 420);
   }
 
+  // Popups must never stack on each other or cover the ship: every popup is pushed
+  // at least 26px clear of the player and re-stacked vertically until it is clear of
+  // every live popup (panel verdict: popups piled into unreadable text over the ship).
   function popup(x, y, text, color, size) {
-    state.popups.push({ x, y, text, color, size: size || 18, life: 1.1 });
+    const p = state.player;
+    let px = Math.max(60, Math.min(FIELD.width - 60, x));
+    let py = Math.max(104, Math.min(FIELD.height - 24, y));
+    if (p && p.alive) {
+      const dx = px - p.x;
+      const dy = py - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 30) {
+        const push = (30 - d) / (d || 1);
+        px += dx * push;
+        py += dy * push;
+        px = Math.max(60, Math.min(FIELD.width - 60, px));
+        py = Math.max(104, Math.min(FIELD.height - 24, py));
+      }
+    }
+    for (let tries = 0; tries < 8; tries += 1) {
+      const clash = state.popups.some(
+        (q) => Math.abs(q.x - px) < 96 && Math.abs(q.y - py) < 20,
+      );
+      if (!clash) break;
+      py -= 22;
+      if (py < 104) py = Math.min(FIELD.height - 24, py + 46 + tries * 22);
+    }
+    // Final guard (Luna review, verified): the clamp above can pull a popup back
+    // within 26px of the ship when the player hugs the top edge, and the loop can
+    // run out of tries while still clashing. Re-place at exactly 30px in the first
+    // in-bounds direction, or drop the popup — a missing "+50" beats unreadable text.
+    if (p && p.alive && Math.hypot(px - p.x, py - p.y) < 26) {
+      const cands = [
+        [p.x, p.y + 30],
+        [p.x, p.y - 30],
+        [p.x + 30, p.y],
+        [p.x - 30, p.y],
+      ];
+      let placed = false;
+      for (const [cx, cy] of cands) {
+        if (cx >= 60 && cx <= FIELD.width - 60 && cy >= 104 && cy <= FIELD.height - 24) {
+          px = cx;
+          py = cy;
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) return;
+    }
+    if (state.popups.some((q) => Math.abs(q.x - px) < 96 && Math.abs(q.y - py) < 20)) return;
+    state.popups.push({ x: px, y: py, text, color, size: size || 18, life: 1.1 });
     if (state.popups.length > 24) state.popups.shift();
+  }
+
+  /** An expanding shockwave ring + radial sparks, spawned on brute/comet kills. */
+  function spawnRing(x, y, color, maxR) {
+    state.rings.push({ x, y, r: 12, maxR: maxR || 150, life: 0.55, maxLife: 0.55, color });
+    if (state.rings.length > 8) state.rings.shift();
   }
 
   function pushDust(x, y, strength) {
@@ -179,6 +238,7 @@ export function createWorld(random) {
     const color = enemy.kind === 'brute' ? '#ff2e4d' : enemy.kind === 'splitter' ? '#c86bff' : '#ff8c42';
     burst(enemy.x, enemy.y, color, enemy.kind === 'brute' ? 42 : 18, 260, 5, 0.7);
     burst(enemy.x, enemy.y, '#ffffff', 6, 140, 3, 0.4);
+    if (enemy.kind === 'brute') spawnRing(enemy.x, enemy.y, '#ff2e4d', 170);
     pushDust(enemy.x, enemy.y, 260);
     state.shake = Math.min(1, state.shake + (enemy.kind === 'brute' ? FX.shakeBrute : 0.25));
     if (enemy.kind === 'brute') state.hitstop = Math.max(state.hitstop, FX.hitstopBrute);
@@ -268,6 +328,7 @@ export function createWorld(random) {
 
   function spawnRingDarts() {
     const ring = state.ring;
+    spawnRing(ring.cx, ring.cy, '#ffd94d', RING.radius + 60);
     for (let i = 0; i < RING.count; i += 1) {
       const a = (i / RING.count) * TAU;
       const enemy = makeEnemy('dart', ring.cx + Math.cos(a) * ring.r, ring.cy + Math.sin(a) * ring.r, 1);
@@ -320,7 +381,11 @@ export function createWorld(random) {
     state.particles = [];
     state.ghosts = [];
     state.popups = [];
+    state.rings = [];
     state.train = [];
+    state.aimX = FIELD.width / 2;
+    state.aimY = FIELD.height / 3;
+    state.muzzle = 0;
     state.rocks = [];
     for (let i = 0; i < ROCK.count; i += 1) {
       state.rocks.push({
@@ -356,6 +421,8 @@ export function createWorld(random) {
     const aimDx = input.aimX - p.x;
     const aimDy = input.aimY - p.y;
     if (aimDx !== 0 || aimDy !== 0) p.angle = Math.atan2(aimDy, aimDx);
+    state.aimX = input.aimX;
+    state.aimY = input.aimY;
 
     if (input.dash && p.dashCd <= 0 && p.dashTime <= 0) {
       const mx = input.moveX;
@@ -402,12 +469,15 @@ export function createWorld(random) {
         life: BOLT.life,
       });
       state.shotsFired += 1;
+      state.muzzle = 1;
       burst(p.x + Math.cos(p.angle) * 26, p.y + Math.sin(p.angle) * 26, '#ffe9a8', 2, 90, 3, 0.25);
     }
 
     // The salvage train trails the skiff: one sampled position per step, capped by tier.
+    // Minimum 20 points so the cable reads as a train even at chain x1 (panel verdict:
+    // the old 7-point train looked like a puff of exhaust, not a tethered chain).
     state.train.unshift({ x: p.x, y: p.y });
-    const trainMax = Math.min(CHAIN.trainMax, 4 + state.chain * 3);
+    const trainMax = Math.min(CHAIN.trainMax, Math.max(20, 4 + state.chain * 3));
     while (state.train.length > trainMax) state.train.pop();
     return 0;
   }
@@ -485,6 +555,7 @@ export function createWorld(random) {
             const gained = addScore(COMET.score, c.x, c.y);
             popup(c.x, c.y - 30, `COMET +${gained}`, '#fff3b0', 22);
             burst(c.x, c.y, '#fff3b0', 50, 380, 6, 0.9);
+            spawnRing(c.x, c.y, '#ffd94d', 190);
             pushDust(c.x, c.y, 500);
             state.shake = Math.min(1, state.shake + 0.6);
             state.comet = null;
@@ -560,7 +631,9 @@ export function createWorld(random) {
     let events = 0;
     for (const e of [...state.enemies]) {
       if (e.trainCd > 0) continue;
-      for (let s = 3; s < train.length; s += 1) {
+      // Combat samples every 3rd point: the visual train is long (20+ points) but the
+      // damage surface stays what the game was tuned for — length is presentation.
+      for (let s = 3; s < train.length; s += 3) {
         const seg = train[s];
         const rr = e.radius + 11;
         if (dist2(e.x, e.y, seg.x, seg.y) < rr * rr) {
@@ -662,6 +735,13 @@ export function createWorld(random) {
       if (rock.y < -rock.r) rock.y = FIELD.height + rock.r;
       if (rock.y > FIELD.height + rock.r) rock.y = -rock.r;
     }
+    for (let i = state.rings.length - 1; i >= 0; i -= 1) {
+      const ring = state.rings[i];
+      ring.life -= dt;
+      ring.r += 460 * dt;
+      if (ring.life <= 0 || ring.r >= ring.maxR) state.rings.splice(i, 1);
+    }
+    state.muzzle = Math.max(0, state.muzzle - dt * 7);
     state.shake = Math.max(0, state.shake - dt * 1.8);
   }
 

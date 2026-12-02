@@ -7,6 +7,9 @@ import {
 } from '../game/src/config.js';
 import { EVENT_CLEAR, EVENT_OVER, EVENT_HIT, createWorld } from '../game/src/world.js';
 import { autopilot, simulateGame } from '../game/src/sim.js';
+import { frameScore } from '../game/src/shots.js';
+import { stageShot } from '../game/src/shots.js';
+import { SCREEN_OVER } from '../game/src/render.js';
 
 const IDLE = { moveX: 0, moveY: 0, aimX: FIELD.width / 2, aimY: 100, firing: false, dash: false };
 const FIRE_UP = { moveX: 0, moveY: 0, aimX: FIELD.width / 2, aimY: 0, firing: true, dash: false };
@@ -300,6 +303,143 @@ check('autopilot never stalls: five seeds all finish without errors', () => {
     const r = simulateGame(createRandom(seed), seed, 0.9, 120);
     assert.ok(Number.isFinite(r.score) && r.frames > 0, `seed ${seed} plays`);
   }
+});
+
+// --- rework: popup de-overlap (panel verdict, both panels) ---
+check('popups never stack on the ship or on each other', () => {
+  const world = fresh();
+  const s = world.state;
+  stepN(world, Math.ceil(2.6 / STEP));
+  // Flood the exact ship position with popups, as a multi-kill frame does.
+  for (let i = 0; i < 6; i += 1) world.addScore(50, s.player.x, s.player.y - 20);
+  assert.ok(s.popups.length >= 6, 'popups recorded');
+  for (const pp of s.popups) {
+    const d = Math.hypot(pp.x - s.player.x, pp.y - s.player.y);
+    assert.ok(d >= 26, `popup ${pp.text} is ${d.toFixed(1)}px from the ship (>=26)`);
+  }
+  for (let i = 0; i < s.popups.length; i += 1) {
+    for (let j = i + 1; j < s.popups.length; j += 1) {
+      const a = s.popups[i];
+      const b = s.popups[j];
+      const overlap = Math.abs(a.x - b.x) < 96 && Math.abs(a.y - b.y) < 20;
+      assert.ok(!overlap, `popups ${i}/${j} overlap at (${a.x},${a.y}) vs (${b.x},${b.y})`);
+    }
+  }
+});
+
+// --- rework: shockwave rings + muzzle + aim state ---
+check('brute kill spawns a shockwave ring that expands and fades', () => {
+  const world = fresh();
+  const s = world.state;
+  stepN(world, Math.ceil(2.6 / STEP));
+  const brute = { id: 991, kind: 'brute', x: 640, y: 360, vx: 0, vy: 0, angle: 0, hp: 1, maxHp: 14, radius: 34, speed: 0, t: 0, flash: 0, trainCd: 0, swaySeed: 0, score: 500 };
+  s.enemies.push(brute);
+  world.killEnemy(brute);
+  assert.equal(s.rings.length, 1, 'one ring spawned');
+  const r0 = s.rings[0].r;
+  stepN(world, 10);
+  assert.ok(s.rings.length === 1 && s.rings[0].r > r0, 'ring expands');
+  stepN(world, 60);
+  assert.equal(s.rings.length, 0, 'ring fades away');
+});
+
+check('firing sets muzzle flash and records the aim point', () => {
+  const world = fresh();
+  const s = world.state;
+  stepN(world, Math.ceil(2.6 / STEP));
+  stepN(world, 1, { ...FIRE_UP, aimX: 900, aimY: 200 });
+  assert.ok(s.muzzle > 0.8 && s.muzzle <= 1, `muzzle flash lit on the firing step, got ${s.muzzle}`);
+  assert.equal(s.aimX, 900);
+  assert.equal(s.aimY, 200);
+  assert.ok(s.bolts.length >= 1, 'a harpoon bolt left the ship');
+  stepN(world, 30, IDLE);
+  assert.equal(s.muzzle, 0, 'muzzle flash decays');
+});
+
+// --- rework: staged shots must never be a game-over frame ---
+// --- rework: popup guard at the top edge + reset clearing muzzle/aim (Luna review) ---
+check('popups stay clear of the ship even when the player hugs the top edge', () => {
+  const world = fresh();
+  const s = world.state;
+  stepN(world, Math.ceil(2.6 / STEP));
+  s.player.x = 640;
+  s.player.y = 90;
+  for (let i = 0; i < 4; i += 1) world.addScore(50, 640, 80);
+  assert.ok(s.popups.length >= 1, 'at least one popup survived');
+  for (const pp of s.popups) {
+    const d = Math.hypot(pp.x - s.player.x, pp.y - s.player.y);
+    assert.ok(d >= 26, `popup ${pp.text} is ${d.toFixed(1)}px from the top-edge ship (>=26)`);
+    assert.ok(pp.y >= 104, `popup stays below the HUD band, y=${pp.y}`);
+  }
+});
+
+check('a kill at the very top edge never puts a popup inside the HUD band', () => {
+  const world = fresh();
+  const s = world.state;
+  stepN(world, Math.ceil(2.6 / STEP));
+  s.player.x = 640;
+  s.player.y = 400;
+  // Flood the top edge (y=20) so the stacking loop wraps: every popup must land
+  // at y >= 104 (below the HUD) and inside the field.
+  for (let i = 0; i < 8; i += 1) world.addScore(50, 640, 20);
+  assert.ok(s.popups.length >= 1, 'at least one popup survived');
+  for (const pp of s.popups) {
+    assert.ok(pp.y >= 104 && pp.y <= FIELD.height - 24, `popup y=${pp.y} inside the field, below the HUD`);
+    assert.ok(pp.x >= 60 && pp.x <= FIELD.width - 60, `popup x=${pp.x} inside the field`);
+  }
+});
+
+check('reset clears muzzle flash and restores the default aim', () => {
+  const world = fresh();
+  const s = world.state;
+  stepN(world, Math.ceil(2.6 / STEP));
+  stepN(world, 1, { ...FIRE_UP, aimX: 900, aimY: 200 });
+  assert.ok(s.muzzle > 0, 'muzzle lit before reset');
+  world.reset();
+  assert.equal(s.muzzle, 0, 'muzzle cleared by reset');
+  assert.equal(s.aimX, 640, 'aimX back to default');
+  assert.equal(s.aimY, 240, 'aimY back to default');
+  assert.equal(s.rings.length, 0, 'rings cleared by reset');
+});
+
+check('cover/play/surge staging never returns a game-over frame', () => {
+  for (const seed of [1337, 7, 99, 5, 42]) {
+    for (const name of ['cover', 'play', 'surge']) {
+      const world = createWorld(createRandom(seed));
+      const scene = stageShot(name, world);
+      assert.notEqual(scene.screen, SCREEN_OVER, `${name} seed ${seed} staged game-over`);
+      assert.ok(world.state.player.alive, `${name} seed ${seed} staged a dead player`);
+      assert.ok(world.state.enemies.length >= 4, `${name} seed ${seed} staged a near-empty frame`);
+    }
+  }
+});
+
+check('frame score prefers a centred dense fight over an edge popup pile', () => {
+  function fakeFrame({ px, py, enemies, popups }) {
+    return {
+      player: { x: px, y: py },
+      enemies: enemies.map(([x, y]) => ({ x, y })),
+      particles: [],
+      popups: popups.map(([x, y]) => ({ x, y })),
+      cores: [],
+      rocks: [],
+      chain: 2,
+      wave: 3,
+      comet: null,
+      ring: null,
+    };
+  }
+  const centred = fakeFrame({
+    px: 640, py: 360,
+    enemies: [[300, 200], [900, 200], [300, 500], [900, 500], [640, 300]],
+    popups: [[500, 300]],
+  });
+  const edgePile = fakeFrame({
+    px: 120, py: 100,
+    enemies: [[150, 120], [200, 150], [180, 200]],
+    popups: [[120, 90], [125, 92], [118, 88], [122, 95], [121, 91], [119, 93]],
+  });
+  assert.ok(frameScore(centred) > frameScore(edgePile), `centred dense ${frameScore(centred)} should beat edge pile ${frameScore(edgePile)}`);
 });
 
 console.log(`\n${passed} tests passed, 0 failed`);

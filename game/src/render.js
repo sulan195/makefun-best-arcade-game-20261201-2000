@@ -77,7 +77,35 @@ export function createRenderer(canvas) {
     blob(1050, 120, 280, 'rgba(13,47,61,0.55)');
     blob(640, 620, 380, 'rgba(46,20,80,0.45)');
     blob(980, 560, 220, 'rgba(120,40,60,0.28)');
+    // Warm amber + magenta fog banks: the nebula reads as junk-field dusk, not flat blue.
+    blob(700, 170, 260, 'rgba(150,90,20,0.30)');
+    blob(300, 540, 260, 'rgba(120,30,90,0.30)');
   }
+  // Drifting wreck silhouettes: dark hull fragments of dead ships, mid-ground parallax.
+  const wrecks = [];
+  {
+    let seed = 987654;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 9; i += 1) {
+      const pts = [];
+      const n = 6 + Math.floor(rnd() * 3);
+      for (let k = 0; k < n; k += 1) {
+        const a = (k / n) * Math.PI * 2;
+        const r = 26 + rnd() * 46;
+        pts.push([Math.cos(a) * r, Math.sin(a) * r * 0.62]);
+      }
+      wrecks.push({ x: rnd() * FIELD.width, y: 170 + rnd() * (FIELD.height - 190), rot: rnd() * Math.PI * 2, pts });
+    }
+  }
+  // Slow fog banks: two extra translucent layers that drift against the player.
+  const fogs = [
+    { x: 340, y: 200, r: 300, color: 'rgba(185,127,46,0.10)' },
+    { x: 940, y: 520, r: 320, color: 'rgba(29,95,110,0.12)' },
+    { x: 640, y: 380, r: 260, color: 'rgba(120,40,90,0.08)' },
+  ];
   const starsFar = [];
   const starsNear = [];
   {
@@ -95,112 +123,199 @@ export function createRenderer(canvas) {
   }
 
   // ---- sprites (all drawn pointing +X so rotation matches the heading) ----
+  // The ship is a lantern-moth, not an arrow: swept forewings + smaller hindwings on
+  // both sides, curved antennae ahead of the nose, and a warm lantern core glowing
+  // against the cyan wings — the silhouette must read as "moth" in half a second.
   const shipSprite = sprite(96, (g) => {
-    g.shadowColor = '#7df9ff';
-    g.shadowBlur = 14;
+    g.lineJoin = 'round';
+    // Forewings (upper + lower): big swept triangles with a scalloped trailing edge.
+    for (const s of [-1, 1]) {
+      g.fillStyle = '#1b6f7a';
+      g.strokeStyle = '#7df9ff';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(20, 0);
+      g.lineTo(4, s * 36);
+      g.lineTo(-20, s * 30);
+      g.lineTo(-14, s * 14);
+      g.lineTo(-24, s * 6);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      // Dark veins: chitin texture that survives downsampling as wing structure.
+      g.strokeStyle = 'rgba(6,32,40,0.7)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(12, s * 6);
+      g.lineTo(-8, s * 28);
+      g.moveTo(16, s * 2);
+      g.lineTo(-12, s * 16);
+      g.stroke();
+      g.strokeStyle = '#7df9ff';
+      g.lineWidth = 2.5;
+      // Hindwing: smaller, tucked behind the forewing.
+      g.fillStyle = '#155a66';
+      g.beginPath();
+      g.moveTo(-6, 0);
+      g.lineTo(-16, s * 26);
+      g.lineTo(-30, s * 20);
+      g.lineTo(-22, s * 6);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }
+    // Slender body with a BLUNT head (Carbon review: a pointed nose + diagonal leading
+    // edges collapse into a fighter delta at thumbnail scale) and a tail cleft.
     g.fillStyle = '#0e2f3d';
     g.strokeStyle = '#062028';
     g.lineWidth = 3;
     g.beginPath();
-    g.moveTo(30, 0);
-    g.lineTo(-14, -26);
-    g.lineTo(-24, -8);
-    g.lineTo(-10, 0);
-    g.lineTo(-24, 8);
-    g.lineTo(-14, 26);
+    g.moveTo(28, -6);
+    g.lineTo(28, 6);
+    g.lineTo(8, 7);
+    g.lineTo(-22, 5);
+    g.lineTo(-16, 2);
+    g.lineTo(-20, 0);
+    g.lineTo(-16, -2);
+    g.lineTo(-22, -5);
+    g.lineTo(8, -7);
     g.closePath();
     g.fill();
     g.stroke();
+    // Antennae: two curved feelers ahead of the nose, tipped with glowing dots.
+    g.strokeStyle = '#bff6ff';
+    g.lineWidth = 2;
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(30, s * 2);
+      g.quadraticCurveTo(40, s * 8, 44, s * 14);
+      g.stroke();
+      g.fillStyle = '#eaffff';
+      g.beginPath();
+      g.arc(44, s * 14, 2.4, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Lantern core: warm amber glow in the middle of the cyan wings.
+    g.shadowColor = '#ffd94d';
+    g.shadowBlur = 14;
+    glowCircle(g, 13, 'rgba(255,217,77,0.95)', 'rgba(255,217,77,0)');
     g.shadowBlur = 0;
-    g.fillStyle = '#7df9ff';
+    g.fillStyle = '#fff3b0';
     g.beginPath();
-    g.moveTo(34, 0);
-    g.lineTo(-6, -12);
-    g.lineTo(-16, 0);
-    g.lineTo(-6, 12);
-    g.closePath();
+    g.arc(4, 0, 7, 0, Math.PI * 2);
     g.fill();
-    glowCircle(g, 12, 'rgba(234,255,255,0.95)', 'rgba(125,249,255,0)');
+    g.strokeStyle = '#8a6d1f';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(4, 0, 10, 0, Math.PI * 2);
+    g.stroke();
   });
+  // Dart: a sleek arrow with twin swept tail fins — the fast chaser. The fins and the
+  // white-hot nose are what set it apart from every other red shape in the field.
   const dartSprite = sprite(72, (g) => {
     g.shadowColor = '#ff4d6d';
     g.shadowBlur = 12;
     g.fillStyle = '#ff4d6d';
     g.strokeStyle = '#4d0a18';
     g.lineWidth = 3;
+    g.lineJoin = 'round';
     g.beginPath();
-    g.moveTo(26, 0);
-    g.lineTo(-8, -18);
+    g.moveTo(28, 0);
+    g.lineTo(-6, -14);
+    g.lineTo(-22, -24);
+    g.lineTo(-16, -6);
     g.lineTo(-20, 0);
-    g.lineTo(-8, 18);
+    g.lineTo(-16, 6);
+    g.lineTo(-22, 24);
+    g.lineTo(-6, 14);
     g.closePath();
     g.fill();
     g.stroke();
     g.shadowBlur = 0;
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(28, 0);
+    g.lineTo(10, -5);
+    g.lineTo(10, 5);
+    g.closePath();
+    g.fill();
     g.fillStyle = '#ffd7de';
     g.beginPath();
-    g.arc(6, 0, 5, 0, Math.PI * 2);
+    g.arc(2, 0, 4, 0, Math.PI * 2);
     g.fill();
   });
+  // Weaver: a six-petal ember flower — round and soft, never pointed like the dart.
   const weaverSprite = sprite(80, (g) => {
     g.shadowColor = '#ff8c42';
     g.shadowBlur = 12;
     g.fillStyle = '#ff8c42';
     g.strokeStyle = '#4d2200';
     g.lineWidth = 3;
-    g.beginPath();
     for (let i = 0; i < 6; i += 1) {
       const a = (i / 6) * Math.PI * 2;
-      const x = Math.cos(a) * 24;
-      const y = Math.sin(a) * 24;
-      if (i === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+      g.beginPath();
+      g.ellipse(Math.cos(a) * 15, Math.sin(a) * 15, 11, 7, a, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
     }
-    g.closePath();
-    g.fill();
-    g.stroke();
     g.shadowBlur = 0;
     g.fillStyle = '#ffe1c2';
     g.beginPath();
-    g.arc(0, 0, 8, 0, Math.PI * 2);
+    g.arc(0, 0, 9, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = '#4d2200';
     g.beginPath();
     g.arc(0, 0, 3.5, 0, Math.PI * 2);
     g.fill();
   });
+  // Splitter: a spiky purple mine — the only enemy with spikes, so a split is telegraphed.
   const splitterSprite = sprite(104, (g) => {
     g.shadowColor = '#c86bff';
     g.shadowBlur = 14;
     g.fillStyle = '#c86bff';
     g.strokeStyle = '#2a0a4d';
     g.lineWidth = 3;
+    g.lineJoin = 'round';
     g.beginPath();
-    g.arc(0, 0, 30, 0, Math.PI * 2);
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      const ax = Math.cos(a) * 34;
+      const ay = Math.sin(a) * 34;
+      const bx = Math.cos(a + Math.PI / 8) * 20;
+      const by = Math.sin(a + Math.PI / 8) * 20;
+      if (i === 0) g.moveTo(ax, ay);
+      else g.lineTo(ax, ay);
+      g.lineTo(bx, by);
+    }
+    g.closePath();
     g.fill();
     g.stroke();
     g.shadowBlur = 0;
-    g.strokeStyle = '#efe0ff';
-    g.lineWidth = 3;
+    g.fillStyle = '#2a0a4d';
     g.beginPath();
-    g.moveTo(0, -30);
-    g.lineTo(0, 30);
-    g.moveTo(-26, -15);
-    g.lineTo(26, 15);
-    g.moveTo(-26, 15);
-    g.lineTo(26, -15);
+    g.arc(0, 0, 16, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#efe0ff';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(-10, 0);
+    g.lineTo(10, 0);
+    g.moveTo(0, -10);
+    g.lineTo(0, 10);
     g.stroke();
     g.fillStyle = '#efe0ff';
     g.beginPath();
-    g.arc(0, 0, 7, 0, Math.PI * 2);
+    g.arc(0, 0, 5, 0, Math.PI * 2);
     g.fill();
   });
+  // Mini: a small magenta diamond with a comet tail — the only tiny enemy.
   const miniSprite = sprite(48, (g) => {
     g.shadowColor = '#ff5ce1';
     g.shadowBlur = 10;
     g.fillStyle = '#ff5ce1';
     g.strokeStyle = '#4d0a44';
     g.lineWidth = 2.5;
+    g.lineJoin = 'round';
     g.beginPath();
     g.moveTo(14, 0);
     g.lineTo(0, -14);
@@ -209,13 +324,20 @@ export function createRenderer(canvas) {
     g.closePath();
     g.fill();
     g.stroke();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(0, 0, 3, 0, Math.PI * 2);
+    g.fill();
   });
+  // Brute: a huge jagged star with armoured plates and one glaring eye — by far the
+  // biggest silhouette in the field, so it can never be mistaken for a dart.
   const bruteSprite = sprite(160, (g) => {
     g.shadowColor = '#ff2e4d';
     g.shadowBlur = 16;
     g.fillStyle = '#a31328';
     g.strokeStyle = '#3d050f';
     g.lineWidth = 4;
+    g.lineJoin = 'round';
     g.beginPath();
     for (let i = 0; i < 12; i += 1) {
       const a = (i / 12) * Math.PI * 2;
@@ -229,17 +351,31 @@ export function createRenderer(canvas) {
     g.fill();
     g.stroke();
     g.shadowBlur = 0;
+    // Armoured plates: darker arcs between the spikes.
+    g.strokeStyle = 'rgba(61,5,15,0.85)';
+    g.lineWidth = 6;
+    for (let i = 0; i < 6; i += 1) {
+      const a0 = (i / 6) * Math.PI * 2 + 0.18;
+      g.beginPath();
+      g.arc(0, 0, 46, a0, a0 + 0.7);
+      g.stroke();
+    }
     g.fillStyle = '#ff2e4d';
     g.beginPath();
     g.arc(0, 0, 34, 0, Math.PI * 2);
     g.fill();
+    // One glaring eye: pale ring, dark pupil, white glint.
     g.fillStyle = '#ffd7de';
     g.beginPath();
-    g.arc(0, 0, 14, 0, Math.PI * 2);
+    g.arc(0, 0, 15, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = '#3d050f';
     g.beginPath();
-    g.arc(0, 0, 6, 0, Math.PI * 2);
+    g.arc(2, 0, 7, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(4, -3, 2.5, 0, Math.PI * 2);
     g.fill();
   });
   const coreSprite = sprite(48, (g) => {
@@ -257,12 +393,29 @@ export function createRenderer(canvas) {
     g.lineTo(13, 0);
     g.stroke();
   });
-  const boltSprite = sprite(48, (g) => {
-    glowCircle(g, 14, 'rgba(255,233,168,0.9)', 'rgba(255,233,168,0)');
+  // Harpoon bolt: a barbed head on a glowing shaft — the shot must read as a harpoon,
+  // so the head is drawn bright and the renderer adds a neon trail behind it.
+  const boltSprite = sprite(56, (g) => {
+    g.lineJoin = 'round';
+    g.shadowColor = '#ffe9a8';
+    g.shadowBlur = 8;
+    g.strokeStyle = '#ffe9a8';
+    g.lineWidth = 3.5;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(-24, 0);
+    g.lineTo(16, 0);
+    g.stroke();
+    g.shadowBlur = 0;
     g.fillStyle = '#fff6d8';
     g.beginPath();
-    g.ellipse(0, 0, 16, 4, 0, 0, Math.PI * 2);
+    g.moveTo(26, 0);
+    g.lineTo(12, -6);
+    g.lineTo(16, 0);
+    g.lineTo(12, 6);
+    g.closePath();
     g.fill();
+    glowCircle(g, 8, 'rgba(255,233,168,0.9)', 'rgba(255,233,168,0)');
   });
   const rockSprite = sprite(128, (g) => {
     g.fillStyle = '#5a5470';
@@ -287,11 +440,27 @@ export function createRenderer(canvas) {
     g.arc(16, 14, 8, 0, Math.PI * 2);
     g.fill();
   });
+  // Gold Comet: a cratered golden head, not a debug ball — health is shown as pips
+  // under a "GOLD COMET" label by the draw code, never as a number on the sprite.
   const cometSprite = sprite(96, (g) => {
-    glowCircle(g, 30, 'rgba(255,243,176,0.95)', 'rgba(255,243,176,0)');
-    g.fillStyle = '#ffffff';
+    glowCircle(g, 34, 'rgba(255,213,74,0.9)', 'rgba(255,213,74,0)');
+    g.fillStyle = '#ffd94d';
     g.beginPath();
-    g.arc(0, 0, 12, 0, Math.PI * 2);
+    g.arc(0, 0, 16, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#8a6d1f';
+    g.lineWidth = 2;
+    g.stroke();
+    // Craters + bright rim so it reads as a rock, not a flat disc.
+    g.fillStyle = 'rgba(138,109,31,0.55)';
+    g.beginPath();
+    g.arc(-5, -4, 4, 0, Math.PI * 2);
+    g.arc(6, 5, 3, 0, Math.PI * 2);
+    g.arc(3, -8, 2.2, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#fff8d6';
+    g.beginPath();
+    g.arc(-4, -6, 5, 0, Math.PI * 2);
     g.fill();
   });
 
@@ -333,20 +502,21 @@ export function createRenderer(canvas) {
 
   function drawHud(state) {
     const p = state.player;
-    // Top-left: hull lives as little moths.
-    panel(14, 12, 168, 46);
-    ctx.fillStyle = PALETTE.brass;
-    ctx.font = `700 11px ${FONT}`;
+    // Top-left: hull lives as little moths — bright label, bigger icons, high contrast
+    // (panel verdict: the old HULL label was dim and the icons too small to read).
+    panel(14, 12, 184, 46);
+    ctx.fillStyle = '#ffe9a8';
+    ctx.font = `800 12px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText('HULL', 28, 30);
+    ctx.fillText('HULL', 28, 31);
     for (let i = 0; i < 5; i += 1) {
-      const x = 78 + i * 20;
+      const x = 82 + i * 20;
       const y = 35;
       ctx.save();
       ctx.globalAlpha = i < p.lives ? 1 : 0.22;
       ctx.translate(x, y);
-      ctx.scale(0.32, 0.32);
+      ctx.scale(0.38, 0.38);
       ctx.drawImage(shipSprite, -48, -48);
       ctx.restore();
     }
@@ -411,6 +581,37 @@ export function createRenderer(canvas) {
     const px = p ? (p.x - FIELD.width / 2) * 0.02 : 0;
     const py = p ? (p.y - FIELD.height / 2) * 0.02 : 0;
     ctx.drawImage(bg, 0, 0);
+    // Junk nebula, layer 2: slow amber/teal fog banks drifting against the player.
+    for (const f of fogs) {
+      const fx = f.x - px * 0.6;
+      const fy = f.y - py * 0.6;
+      const grad = ctx.createRadialGradient(fx, fy, 0, fx, fy, f.r);
+      grad.addColorStop(0, f.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(fx - f.r, fy - f.r, f.r * 2, f.r * 2);
+    }
+    // Junk nebula, layer 3: wreck silhouettes — dead hull fragments, darker than any
+    // gameplay object so they read as background, never as obstacles.
+    for (const w of wrecks) {
+      const wx = w.x - px * 1.1;
+      const wy = w.y - py * 1.1;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(w.rot);
+      ctx.fillStyle = 'rgba(8,10,24,0.85)';
+      ctx.strokeStyle = 'rgba(217,164,65,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      w.pts.forEach(([x, y], i) => {
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.fillStyle = PALETTE.star;
     for (const s of starsFar) {
       ctx.globalAlpha = s.a;
@@ -457,10 +658,17 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.restore();
       drawSprite(cometSprite, c.x, c.y, 0, 1);
-      ctx.fillStyle = '#3a2f10';
+      // Gold Comet identity: label + health pips, never a debug number on the sprite.
+      ctx.fillStyle = '#ffd94d';
       ctx.font = `800 13px ${FONT}`;
       ctx.textAlign = 'center';
-      ctx.fillText(`${c.hp}`, c.x, c.y + 4);
+      ctx.fillText('GOLD COMET', c.x, c.y - 30);
+      for (let i = 0; i < 6; i += 1) {
+        ctx.fillStyle = i < c.hp ? '#ffd94d' : 'rgba(255,217,77,0.25)';
+        ctx.beginPath();
+        ctx.arc(c.x - 25 + i * 10, c.y + 28, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     if (state.ring) {
       const ring = state.ring;
@@ -478,16 +686,34 @@ export function createRenderer(canvas) {
       ctx.fillText(ring.state === 'warn' ? 'SURGE INCOMING' : 'RING SURGE!', ring.cx, ring.cy - ring.r - 12);
       ctx.restore();
     }
-    // Salvage train: the visible chain, gold and glowing.
+    // Salvage train: gold orbs joined by a curving energy cable — the chain must read
+    // as a tethered train, not a puff of exhaust (panel verdict on both panels).
+    const train = state.train;
+    if (train.length > 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(255,217,77,0.55)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(train[0].x, train[0].y);
+      for (let i = 1; i < train.length - 1; i += 2) {
+        const mx = (train[i].x + train[i + 1].x) / 2;
+        const my = (train[i].y + train[i + 1].y) / 2;
+        ctx.quadraticCurveTo(train[i].x, train[i].y, mx, my);
+      }
+      ctx.lineTo(train[train.length - 1].x, train[train.length - 1].y);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const train = state.train;
     for (let i = train.length - 1; i >= 0; i -= 1) {
       const seg = train[i];
       const a = 0.3 + (0.7 * (train.length - i)) / train.length;
       ctx.fillStyle = `rgba(255,217,77,${a * 0.85})`;
       ctx.beginPath();
-      ctx.arc(seg.x, seg.y, 11 - (i / train.length) * 5, 0, Math.PI * 2);
+      ctx.arc(seg.x, seg.y, 13 - (i / train.length) * 6, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -540,7 +766,21 @@ export function createRenderer(canvas) {
     }
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    // Harpoon trails: a neon wake behind every bolt so the shot reads in a still frame.
     for (const b of state.bolts) {
+      const bl = Math.hypot(b.vx, b.vy) || 1;
+      const tx = b.x - (b.vx / bl) * 52;
+      const ty = b.y - (b.vy / bl) * 52;
+      const grad = ctx.createLinearGradient(b.x, b.y, tx, ty);
+      grad.addColorStop(0, 'rgba(255,233,168,0.85)');
+      grad.addColorStop(1, 'rgba(255,233,168,0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
       drawSprite(boltSprite, b.x, b.y, Math.atan2(b.vy, b.vx), 1);
     }
     for (const pt of state.particles) {
@@ -552,12 +792,78 @@ export function createRenderer(canvas) {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
+    // Muzzle flash + aim reticle: the harpoon must be visible the instant it fires.
+    if (p.alive && state.muzzle > 0) {
+      const mx = p.x + Math.cos(p.angle) * 30;
+      const my = p.y + Math.sin(p.angle) * 30;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = state.muzzle;
+      ctx.fillStyle = '#fff6d8';
+      ctx.beginPath();
+      for (let i = 0; i < 4; i += 1) {
+        const a = p.angle + (i / 4) * Math.PI * 2;
+        const r = i % 2 === 0 ? 14 : 5;
+        const x = mx + Math.cos(a) * r;
+        const y = my + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    if (p.alive && state.bolts.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(125,249,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(state.aimX, state.aimY, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      for (const [dx, dy] of [[-16, 0], [16, 0], [0, -16], [0, 16]]) {
+        ctx.moveTo(state.aimX + dx * 0.7, state.aimY + dy * 0.7);
+        ctx.lineTo(state.aimX + dx, state.aimY + dy);
+      }
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(125,249,255,0.9)';
+      ctx.beginPath();
+      ctx.arc(state.aimX, state.aimY, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Shockwave rings: expanding circle + radial sparks on brute/comet kills.
+    for (const ring of state.rings) {
+      const frac = 1 - ring.life / ring.maxLife;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, ring.life / ring.maxLife);
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = 4 * (1 - frac) + 1;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 8; i += 1) {
+        const a = (i / 8) * Math.PI * 2 + frac;
+        ctx.beginPath();
+        ctx.moveTo(ring.x + Math.cos(a) * ring.r * 0.85, ring.y + Math.sin(a) * ring.r * 0.85);
+        ctx.lineTo(ring.x + Math.cos(a) * (ring.r + 14), ring.y + Math.sin(a) * (ring.r + 14));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     for (const pp of state.popups) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, pp.life * 1.6);
-      ctx.fillStyle = pp.color;
       ctx.font = `800 ${pp.size}px ${FONT}`;
       ctx.textAlign = 'center';
+      // Dark pill behind the text so popups stay readable over explosions.
+      const w = ctx.measureText(pp.text).width + 14;
+      ctx.fillStyle = 'rgba(10,13,31,0.78)';
+      ctx.beginPath();
+      ctx.roundRect(pp.x - w / 2, pp.y - pp.size - 4, w, pp.size + 10, 6);
+      ctx.fill();
+      ctx.fillStyle = pp.color;
       ctx.fillText(pp.text, pp.x, pp.y);
       ctx.restore();
     }
@@ -626,7 +932,8 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ff4d6d';
-    ctx.font = `800 58px ${FONT_DISPLAY}`;
+    // GAME OVER in the UI sans font (panel verdict: the serif clashed with the UI).
+    ctx.font = `800 58px ${FONT}`;
     ctx.fillText('GAME OVER', FIELD.width / 2, 200);
     ctx.fillStyle = '#ffe9a8';
     ctx.font = `800 40px ${FONT}`;
