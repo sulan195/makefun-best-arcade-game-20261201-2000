@@ -1008,10 +1008,10 @@ export function createRenderer(canvas, isBlurLayer) {
     // (panel verdict: the old HULL label was dim and the icons too small to read).
     panel(14, 12, 184, 46);
     ctx.fillStyle = '#ffe9a8';
-    ctx.font = `800 12px ${FONT}`;
+    ctx.font = `800 10px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('HULL', 28, 31);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('HULL', 28, 35);
     for (let i = 0; i < 5; i += 1) {
       const x = 82 + i * 20;
       const y = 35;
@@ -1025,9 +1025,10 @@ export function createRenderer(canvas, isBlurLayer) {
     // Top-centre: the score, big enough to read at a glance when shrunk.
     panel(FIELD.width / 2 - 130, 12, 260, 46);
     ctx.fillStyle = '#ffe9a8';
-    ctx.font = `800 30px ${FONT}`;
+    ctx.font = `800 26px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText(String(state.score).padStart(7, '0'), FIELD.width / 2, 45);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(state.score).padStart(7, '0'), FIELD.width / 2, 35);
     // Chain meter under the score: eight pips plus a draining bar.
     const meterW = 220;
     const meterX = FIELD.width / 2 - meterW / 2;
@@ -1044,8 +1045,9 @@ export function createRenderer(canvas, isBlurLayer) {
       ctx.fill();
       if (t <= state.chain) {
         ctx.fillStyle = '#3a2f10';
-        ctx.font = `800 8px ${FONT}`;
-        ctx.fillText(`x${t}`, px, meterY + 7);
+        ctx.font = `800 6px ${FONT}`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`x${t}`, px, meterY + 4);
       }
     }
     if (state.chain > 1) {
@@ -1058,7 +1060,8 @@ export function createRenderer(canvas, isBlurLayer) {
     ctx.fillStyle = '#ffd94d';
     ctx.font = `800 22px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText(`WAVE ${Math.max(1, state.wave)}`, FIELD.width - 98, 42);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`WAVE ${Math.max(1, state.wave)}`, FIELD.width - 98, 35);
     // Bottom-left: dash cooldown + hints. The hints sit on a dark pill (like the
     // popups and the CHAIN banner): a dart flying behind the text must never be
     // able to bury the letters (round 3: three darts sat on "WASD move..." in 2-play).
@@ -1072,16 +1075,17 @@ export function createRenderer(canvas, isBlurLayer) {
     ctx.fill();
     ctx.fillStyle = PALETTE.muted;
     const dashFrac = 1 - p.dashCd / 1.4;
-    ctx.fillText(`DASH ${p.dashCd <= 0 ? 'READY' : `${Math.ceil(p.dashCd * 10) / 10}s`}`, 18, FIELD.height - 34);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`DASH ${p.dashCd <= 0 ? 'READY' : `${Math.ceil(p.dashCd * 10) / 10}s`}`, 18, FIELD.height - 33);
     ctx.fillStyle = p.dashCd <= 0 ? '#7df9ff' : 'rgba(154,163,199,0.5)';
-    ctx.fillRect(18, FIELD.height - 28, 90 * Math.max(0, dashFrac), 4);
+    ctx.fillRect(18, FIELD.height - 24, 90 * Math.max(0, dashFrac), 3);
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText(hintText, 18, FIELD.height - 12);
+    ctx.fillText(hintText, 18, FIELD.height - 14);
     // Chain label when hot — on a dark pill, so a dart flying behind it can never
     // crowd the letters (panel verdict: a dart nose covered the banner text).
     if (state.chain >= 4) {
       const label = `CHAIN x${state.chain} — DON'T LET IT COOL`;
-      ctx.font = `800 20px ${FONT}`;
+      ctx.font = `800 16px ${FONT}`;
       const w = ctx.measureText(label).width + 28;
       ctx.fillStyle = 'rgba(10,13,31,0.85)';
       ctx.beginPath();
@@ -1092,8 +1096,10 @@ export function createRenderer(canvas, isBlurLayer) {
       ctx.stroke();
       ctx.fillStyle = PALETTE.chain;
       ctx.textAlign = 'center';
-      ctx.fillText(label, FIELD.width / 2, 113);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, FIELD.width / 2, 107);
     }
+    ctx.textBaseline = 'alphabetic';
   }
 
   function drawBackground(state) {
@@ -1261,6 +1267,7 @@ export function createRenderer(canvas, isBlurLayer) {
       ctx.fillStyle = '#ffd94d';
       ctx.font = `800 13px ${FONT}`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillText('GOLD COMET', c.x, c.y - 30);
       for (let i = 0; i < 6; i += 1) {
         ctx.fillStyle = i < c.hp ? '#ffd94d' : 'rgba(255,217,77,0.25)';
@@ -1282,6 +1289,7 @@ export function createRenderer(canvas, isBlurLayer) {
       ctx.fillStyle = '#ff4d6d';
       ctx.font = `800 18px ${FONT}`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
       ctx.fillText(ring.state === 'warn' ? 'SURGE INCOMING' : 'RING SURGE!', ring.cx, ring.cy - ring.r - 12);
       ctx.restore();
     }
@@ -1596,14 +1604,15 @@ export function createRenderer(canvas, isBlurLayer) {
       ctx.globalAlpha = Math.min(1, pp.life * 1.6);
       ctx.font = `800 ${pp.size}px ${FONT}`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       // Dark pill behind the text so popups stay readable over explosions.
-      const w = ctx.measureText(pp.text).width + 14;
+      const w = ctx.measureText(pp.text).width + 18;
       ctx.fillStyle = 'rgba(10,13,31,0.78)';
       ctx.beginPath();
       ctx.roundRect(pp.x - w / 2, pp.y - pp.size - 4, w, pp.size + 10, 6);
       ctx.fill();
       ctx.fillStyle = pp.color;
-      ctx.fillText(pp.text, pp.x, pp.y);
+      ctx.fillText(pp.text, pp.x, pp.y - pp.size / 2 + 1);
       ctx.restore();
     }
   }
