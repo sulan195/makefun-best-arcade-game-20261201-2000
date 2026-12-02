@@ -70,6 +70,7 @@ export function createWorld(random) {
     ghosts: [],
     popups: [],
     rings: [],
+    flashes: [],
     dust: [],
     train: [],
     aimX: FIELD.width / 2,
@@ -113,6 +114,11 @@ export function createWorld(random) {
       flash: 0,
       trainCd: 0,
       swaySeed: random.range(0, TAU),
+      // Per-instance variation (panel verdict: waves felt identical, drones flew in
+      // lockstep): turn rate and weave amplitude jitter so no two drones of a kind
+      // behave exactly alike. Deterministic — drawn from the seeded stream.
+      turnRate: def.turnRate ? def.turnRate * (0.9 + random.next() * 0.25) : 0,
+      swayAmp: def.swayAmp ? def.swayAmp * (0.85 + random.next() * 0.35) : 0,
       score: def.score,
     };
   }
@@ -139,7 +145,12 @@ export function createWorld(random) {
   // every live popup (panel verdict: popups piled into unreadable text over the ship).
   function popup(x, y, text, color, size) {
     const p = state.player;
-    let px = Math.max(60, Math.min(FIELD.width - 60, x));
+    // The pill is text-width + 14px, centred on px: a fixed 60px margin lets long
+    // texts ("COMET +10000", 12 chars) run past the frame edge — caught in the
+    // full-res scan of the 3-surge shot, where the popup was cut off mid-text.
+    // Clamp by the estimated half-width instead (bold ~0.36em per char + margin).
+    const half = Math.min(Math.ceil(text.length * (size || 18) * 0.36) + 10, FIELD.width / 2 - 10);
+    let px = Math.max(half, Math.min(FIELD.width - half, x));
     let py = Math.max(104, Math.min(FIELD.height - 24, y));
     if (p && p.alive) {
       const dx = px - p.x;
@@ -149,7 +160,7 @@ export function createWorld(random) {
         const push = (30 - d) / (d || 1);
         px += dx * push;
         py += dy * push;
-        px = Math.max(60, Math.min(FIELD.width - 60, px));
+        px = Math.max(half, Math.min(FIELD.width - half, px));
         py = Math.max(104, Math.min(FIELD.height - 24, py));
       }
     }
@@ -174,7 +185,7 @@ export function createWorld(random) {
       ];
       let placed = false;
       for (const [cx, cy] of cands) {
-        if (cx >= 60 && cx <= FIELD.width - 60 && cy >= 104 && cy <= FIELD.height - 24) {
+        if (cx >= half && cx <= FIELD.width - half && cy >= 104 && cy <= FIELD.height - 24) {
           px = cx;
           py = cy;
           placed = true;
@@ -192,6 +203,12 @@ export function createWorld(random) {
   function spawnRing(x, y, color, maxR) {
     state.rings.push({ x, y, r: 12, maxR: maxR || 150, life: 0.55, maxLife: 0.55, color });
     if (state.rings.length > 8) state.rings.shift();
+  }
+
+  /** A short-lived radial light bloom (comet/dreadnought death, muzzle-adjacent hits). */
+  function spawnFlash(x, y, r, life) {
+    state.flashes.push({ x, y, r, life: life || 0.35, maxLife: life || 0.35 });
+    if (state.flashes.length > 6) state.flashes.shift();
   }
 
   function pushDust(x, y, strength) {
@@ -235,10 +252,25 @@ export function createWorld(random) {
     const idx = state.enemies.indexOf(enemy);
     if (idx !== -1) state.enemies.splice(idx, 1);
     state.kills += 1;
-    const color = enemy.kind === 'brute' ? '#ff2e4d' : enemy.kind === 'splitter' ? '#c86bff' : '#ff8c42';
-    burst(enemy.x, enemy.y, color, enemy.kind === 'brute' ? 42 : 18, 260, 5, 0.7);
-    burst(enemy.x, enemy.y, '#ffffff', 6, 140, 3, 0.4);
-    if (enemy.kind === 'brute') spawnRing(enemy.x, enemy.y, '#ff2e4d', 170);
+    const color = enemy.kind === 'dread' ? '#ff2e7a' : enemy.kind === 'brute' ? '#ff2e4d' : enemy.kind === 'splitter' ? '#c86bff' : '#ff8c42';
+    // Death spectacle scales with the victim: a dreadnought dies as the biggest
+    // event in the game (panel verdict: the 10.000-point comet died as a grey stain).
+    const burstCount = enemy.kind === 'dread' ? 70 : enemy.kind === 'brute' ? 42 : 18;
+    burst(enemy.x, enemy.y, color, burstCount, enemy.kind === 'dread' ? 380 : 260, 5, 0.7);
+    burst(enemy.x, enemy.y, '#ffffff', enemy.kind === 'dread' ? 14 : 6, 140, 3, 0.4);
+    if (enemy.kind === 'dread') {
+      burst(enemy.x, enemy.y, '#ffd94d', 40, 320, 6, 0.9);
+      spawnRing(enemy.x, enemy.y, '#ff2e7a', 260);
+      spawnRing(enemy.x, enemy.y, '#ffd94d', 180);
+      spawnFlash(enemy.x, enemy.y, 300, 0.5);
+      pushDust(enemy.x, enemy.y, 600);
+      state.shake = 1;
+      state.hitstop = Math.max(state.hitstop, FX.hitstopBrute);
+    }
+    if (enemy.kind === 'brute') {
+      spawnRing(enemy.x, enemy.y, '#ff2e4d', 170);
+      spawnFlash(enemy.x, enemy.y, 180, 0.3);
+    }
     pushDust(enemy.x, enemy.y, 260);
     state.shake = Math.min(1, state.shake + (enemy.kind === 'brute' ? FX.shakeBrute : 0.25));
     if (enemy.kind === 'brute') state.hitstop = Math.max(state.hitstop, FX.hitstopBrute);
@@ -285,6 +317,36 @@ export function createWorld(random) {
     state.waveTimer = WAVE.bannerSeconds;
     state.bannerText = `WAVE ${n} — ${waveBannerName(n)}`;
     state.ringTriggered = false;
+    // Rocks drift to new spots each wave (panel verdict: obstacle positions were
+    // identical wave 3→7), but only HALF of them move per wave, alternating by
+    // (index + wave) parity, and new spots keep 280px clear of the player.
+    // Full re-scatter every wave cost hurried pilots −22% mean score (A/B:
+    // 31,687 vs 40,501 baseline, seeds 1–20 skill 0.25; without re-scatter the
+    // same build scored 42,946): the arena changed faster than a casual pilot
+    // could re-read it. Half-per-wave keeps the layout visibly non-repeating
+    // while half the landmarks stay where the player left them. Wave 1 keeps
+    // the reset layout, so the opening frame is stable.
+    if (n > 1) {
+      state.rocks.forEach((rock, i) => {
+        if ((i + n) % 2 !== 0) return;
+        let x = rock.x;
+        let y = rock.y;
+        for (let tries = 0; tries < 12; tries += 1) {
+          x = random.range(120, FIELD.width - 120);
+          y = random.range(130, FIELD.height - 130);
+          if (dist2(x, y, state.player.x, state.player.y) >= 280 * 280) break;
+        }
+        // Guaranteed fallback (GPT-OSS 120B review: the 12-try loop could in theory
+        // keep a too-close spot): the far corner from the player is always clear.
+        if (dist2(x, y, state.player.x, state.player.y) < 280 * 280) {
+          x = state.player.x < FIELD.width / 2 ? FIELD.width - 120 : 120;
+          y = state.player.y < FIELD.height / 2 ? FIELD.height - 130 : 130;
+        }
+        rock.x = x;
+        rock.y = y;
+        rock.rot = random.range(0, TAU);
+      });
+    }
     const comp = waveComposition(n);
     const queue = [];
     for (const [kind, count] of Object.entries(comp)) {
@@ -382,6 +444,7 @@ export function createWorld(random) {
     state.ghosts = [];
     state.popups = [];
     state.rings = [];
+    state.flashes = [];
     state.train = [];
     state.aimX = FIELD.width / 2;
     state.aimY = FIELD.height / 3;
@@ -506,12 +569,12 @@ export function createWorld(random) {
         let diff = want - e.angle;
         while (diff > Math.PI) diff -= TAU;
         while (diff < -Math.PI) diff += TAU;
-        const turn = ENEMY[e.kind].turnRate * dt;
+        const turn = (e.turnRate || ENEMY[e.kind].turnRate) * dt;
         e.angle += Math.max(-turn, Math.min(turn, diff));
         e.vx = Math.cos(e.angle) * e.speed;
         e.vy = Math.sin(e.angle) * e.speed;
       } else if (e.kind === 'weaver') {
-        const sway = Math.sin(e.t * ENEMY.weaver.swayHz * TAU + e.swaySeed) * ENEMY.weaver.swayAmp;
+        const sway = Math.sin(e.t * ENEMY.weaver.swayHz * TAU + e.swaySeed) * (e.swayAmp || ENEMY.weaver.swayAmp);
         const nx = -dy / dist;
         const ny = dx / dist;
         e.vx = (dx / dist) * e.speed + nx * sway;
@@ -552,10 +615,16 @@ export function createWorld(random) {
           burst(b.x, b.y, '#fff3b0', 6, 160, 3, 0.35);
           dead = true;
           if (c.hp <= 0) {
-            const gained = addScore(COMET.score, c.x, c.y);
+            // ONE popup only: "COMET +10000". The old code also fired addScore's
+            // bare "+10000" popup at the same spot (panel verdict: duplicated number).
+            const gained = addScore(COMET.score);
             popup(c.x, c.y - 30, `COMET +${gained}`, '#fff3b0', 22);
-            burst(c.x, c.y, '#fff3b0', 50, 380, 6, 0.9);
+            burst(c.x, c.y, '#fff3b0', 90, 420, 6, 0.9);
+            burst(c.x, c.y, '#ffd94d', 40, 300, 5, 0.8);
+            burst(c.x, c.y, '#ffffff', 16, 200, 3, 0.4);
             spawnRing(c.x, c.y, '#ffd94d', 190);
+            spawnRing(c.x, c.y, '#ffffff', 130);
+            spawnFlash(c.x, c.y, 280, 0.45);
             pushDust(c.x, c.y, 500);
             state.shake = Math.min(1, state.shake + 0.6);
             state.comet = null;
@@ -740,6 +809,10 @@ export function createWorld(random) {
       ring.life -= dt;
       ring.r += 460 * dt;
       if (ring.life <= 0 || ring.r >= ring.maxR) state.rings.splice(i, 1);
+    }
+    for (let i = state.flashes.length - 1; i >= 0; i -= 1) {
+      state.flashes[i].life -= dt;
+      if (state.flashes[i].life <= 0) state.flashes.splice(i, 1);
     }
     state.muzzle = Math.max(0, state.muzzle - dt * 7);
     state.shake = Math.max(0, state.shake - dt * 1.8);

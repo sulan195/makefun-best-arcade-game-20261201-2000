@@ -37,6 +37,9 @@ export const ENEMY = {
   splitter: { radius: 22, speed: 145, hp: 3, score: 150, coreChance: 1.0 },
   mini: { radius: 10, speed: 250, hp: 1, score: 25, turnRate: 3.2, coreChance: 0.4 },
   brute: { radius: 34, speed: 85, hp: 14, score: 500, coreChance: 1.0, coreCount: 3 },
+  // Dreadnought: boss-lite peak threat (wave 6+). Huge, slow, armoured; its death
+  // is the biggest spectacle in the game, so wave 7+ reads differently from wave 3.
+  dread: { radius: 52, speed: 62, hp: 26, score: 1500, coreChance: 1.0, coreCount: 5 },
 };
 
 /** Wave n (1-based) composition. Sizes follow 10 + 4n enemies; new kinds join over time. */
@@ -45,10 +48,11 @@ export function waveComposition(wave) {
   const weavers = wave >= 2 ? 2 + 2 * (wave - 2) : 0;
   const splitters = wave >= 3 ? 1 + (wave - 3) : 0;
   const brutes = wave >= 4 ? Math.floor((wave - 2) / 2) : 0;
+  const dread = wave >= 6 ? (wave >= 8 ? 2 : 1) : 0;
   const total = 10 + 4 * wave;
-  const listed = darts + weavers + splitters + brutes;
+  const listed = darts + weavers + splitters + brutes + dread;
   // Pad or trim the dart count so the wave always totals 10 + 4n.
-  return { dart: Math.max(0, darts + (total - listed)), weaver: weavers, splitter: splitters, brute: brutes };
+  return { dart: Math.max(0, darts + (total - listed)), weaver: weavers, splitter: splitters, brute: brutes, dread };
 }
 
 /** Human-readable name for the wave banner, so the incoming mix is visible. */
@@ -57,8 +61,24 @@ export function waveBannerName(wave) {
   if (wave === 2) return 'WEAVERS WAKE';
   if (wave === 3) return 'SPLITTER SWARM';
   if (wave === 4) return 'BRUTES ARRIVE';
+  if (wave === 6) return 'DREADNOUGHT WAKES';
   if (wave % 3 === 0) return 'RING SURGE';
   return 'THE NEBULA THICKENS';
+}
+
+/**
+ * Per-wave art palette (cycles every 3 waves): a light wash over the whole field,
+ * the rim-light colour of the rocks, and the fog tint. Pure presentation — no
+ * tuning number changes with the wave, so the game plays identically and only the
+ * light changes (panel verdict: waves 3-7 looked identical).
+ */
+export function wavePalette(wave) {
+  const palettes = [
+    { wash: 'rgba(255,170,60,0.07)', rockRim: '#ffd9a0', fog: 'rgba(185,127,46,0.10)' },
+    { wash: 'rgba(60,220,255,0.06)', rockRim: '#aee9ff', fog: 'rgba(29,95,110,0.12)' },
+    { wash: 'rgba(255,90,160,0.06)', rockRim: '#ffc2dd', fog: 'rgba(120,40,90,0.10)' },
+  ];
+  return palettes[(wave - 1) % palettes.length];
 }
 
 export const WAVE = {

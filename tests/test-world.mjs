@@ -3,11 +3,11 @@
 import { strict as assert } from 'node:assert';
 import { createRandom } from '../game/src/random.js';
 import {
-  CHAIN, ENEMY, FIELD, PLAYER, STEP, chainTierFor, chainWindowFor, waveComposition,
+  CHAIN, ENEMY, FIELD, PLAYER, STEP, chainTierFor, chainWindowFor, waveComposition, wavePalette,
 } from '../game/src/config.js';
 import { EVENT_CLEAR, EVENT_OVER, EVENT_HIT, createWorld } from '../game/src/world.js';
 import { autopilot, simulateGame } from '../game/src/sim.js';
-import { frameScore } from '../game/src/shots.js';
+import { frameScore, SHOT_SEEDS } from '../game/src/shots.js';
 import { stageShot } from '../game/src/shots.js';
 import { SCREEN_OVER } from '../game/src/render.js';
 
@@ -43,9 +43,9 @@ check('chain tiers follow the cumulative core table', () => {
 });
 
 check('wave composition totals 10 + 4n and unlocks kinds over time', () => {
-  for (let w = 1; w <= 8; w += 1) {
+  for (let w = 1; w <= 12; w += 1) {
     const comp = waveComposition(w);
-    const total = comp.dart + comp.weaver + comp.splitter + comp.brute;
+    const total = comp.dart + comp.weaver + comp.splitter + comp.brute + comp.dread;
     assert.equal(total, 10 + 4 * w, `wave ${w}`);
   }
   assert.equal(waveComposition(1).weaver, 0);
@@ -54,6 +54,20 @@ check('wave composition totals 10 + 4n and unlocks kinds over time', () => {
   assert.ok(waveComposition(3).splitter > 0);
   assert.equal(waveComposition(3).brute, 0);
   assert.ok(waveComposition(4).brute > 0);
+  assert.equal(waveComposition(5).dread, 0);
+  assert.equal(waveComposition(6).dread, 1);
+  assert.equal(waveComposition(8).dread, 2);
+});
+
+check('wave palette cycles three distinct lightings and repeats every 3 waves', () => {
+  const p1 = wavePalette(1);
+  const p2 = wavePalette(2);
+  const p3 = wavePalette(3);
+  assert.notEqual(p1.wash, p2.wash);
+  assert.notEqual(p2.wash, p3.wash);
+  assert.notEqual(p1.wash, p3.wash);
+  assert.deepEqual(wavePalette(4), p1);
+  assert.deepEqual(wavePalette(7), p1);
 });
 
 // --- determinism ---
@@ -440,6 +454,155 @@ check('frame score prefers a centred dense fight over an edge popup pile', () =>
     popups: [[120, 90], [125, 92], [118, 88], [122, 95], [121, 91], [119, 93]],
   });
   assert.ok(frameScore(centred) > frameScore(edgePile), `centred dense ${frameScore(centred)} should beat edge pile ${frameScore(edgePile)}`);
+});
+
+// --- rework ronde 2: comet popup tunggal, dreadnought, rock re-scatter, SS4 ---
+check('comet death shows ONE popup (COMET +N) and never a bare duplicated +N', () => {
+  const world = fresh();
+  const s = world.state;
+  stepN(world, Math.ceil(2.6 / STEP));
+  s.chainCores = 12;
+  s.chain = 4;
+  s.chainTimer = 2;
+  s.comet = { x: 640, y: 200, vx: 0, vy: 0, hp: 1, t: 0 };
+  s.bolts.push({ x: 640, y: 200, vx: 0, vy: 0, life: 1 });
+  s.rocks = []; // keep the bolt off the rocks so it must reach the comet
+  stepN(world, 1);
+  assert.equal(s.comet, null, 'comet died to the bolt');
+  const cometPopups = s.popups.filter((pp) => pp.text.startsWith('COMET +'));
+  assert.equal(cometPopups.length, 1, 'exactly one COMET popup');
+  assert.equal(cometPopups[0].text, 'COMET +10000', '2500 base x chain x4 = 10000');
+  assert.ok(!s.popups.some((pp) => pp.text === '+10000'), 'no bare duplicated +10000 popup');
+  assert.ok(s.rings.length >= 2, 'comet death fires two shockwave rings');
+  assert.ok(s.flashes.length >= 1, 'comet death fires a light bloom');
+});
+
+check('a comet killed at the frame edge never lets its popup run off-screen', () => {
+  // Full-res scan of the 3-surge shot caught "COMET +750" cut off mid-text at
+  // the right edge: the old fixed 60px margin is narrower than the pill of a
+  // 12-char popup. The pill half-width is estimated the same way as world.js.
+  for (const edgeX of [1270, 10]) {
+    const world = fresh();
+    const s = world.state;
+    stepN(world, Math.ceil(2.6 / STEP));
+    s.chainCores = 12;
+    s.chain = 4;
+    s.chainTimer = 2;
+    s.comet = { x: edgeX, y: 360, vx: 0, vy: 0, hp: 1, t: 0 };
+    s.bolts.push({ x: edgeX, y: 360, vx: 0, vy: 0, life: 1 });
+    s.rocks = [];
+    stepN(world, 1);
+    const pp = s.popups.find((q) => q.text.startsWith('COMET +'));
+    assert.ok(pp, `COMET popup exists at edge x=${edgeX}`);
+    const half = Math.ceil(pp.text.length * pp.size * 0.36) + 10;
+    assert.ok(pp.x - half >= 0 && pp.x + half <= 1280, `popup pill fully in-frame at edge x=${edgeX}, got x=${pp.x} half=${half}`);
+  }
+});
+
+check('dreadnought death is the biggest spectacle: two rings, a flash, a huge burst', () => {
+  const world = fresh();
+  const s = world.state;
+  const dread = { id: 993, kind: 'dread', x: 640, y: 360, vx: 0, vy: 0, angle: 0, hp: 1, maxHp: 26, radius: 52, speed: 0, t: 0, flash: 0, trainCd: 0, swaySeed: 0, score: 1500 };
+  s.enemies.push(dread);
+  world.killEnemy(dread);
+  assert.equal(s.rings.length, 2, 'two shockwave rings');
+  assert.equal(s.flashes.length, 1, 'one light bloom');
+  assert.ok(s.particles.length > 100, `huge particle burst, got ${s.particles.length}`);
+});
+
+check('rocks re-scatter on every wave after the first, keeping clear of the player', () => {
+  const world = fresh();
+  const s = world.state;
+  const before = s.rocks.map((r) => [r.x, r.y]);
+  world.startWave(2);
+  assert.equal(s.rocks.length, 3, 'still three rocks');
+  const moved = s.rocks.some((r, i) => Math.abs(r.x - before[i][0]) > 1 || Math.abs(r.y - before[i][1]) > 1);
+  assert.ok(moved, 'at least one rock moved to a new spot');
+  // Half the rocks move per wave, alternating by (index + wave) parity, so the
+  // layout changes every wave without the whole arena jumping at once.
+  const movedIdx = s.rocks.map((r, i) => (Math.abs(r.x - before[i][0]) > 1 || Math.abs(r.y - before[i][1]) > 1 ? i : -1)).filter((i) => i >= 0);
+  assert.ok(movedIdx.length >= 1 && movedIdx.length <= 2, `half the rocks move, got ${movedIdx.length}`);
+  for (const [i, r] of s.rocks.entries()) {
+    const d = Math.hypot(r.x - s.player.x, r.y - s.player.y);
+    const movedRock = movedIdx.includes(i);
+    // Moved rocks keep the new 280px clearance; unmoved rocks keep the reset
+    // layout's 200px clearance (they were never re-placed this wave).
+    assert.ok(d >= (movedRock ? 280 : 200), `rock ${i} keeps ${movedRock ? 280 : 200}px clear of the player, got ${d.toFixed(1)}`);
+  }
+  // Wave 3 moves the OTHER half, so over two waves every rock has moved.
+  const before2 = s.rocks.map((r) => [r.x, r.y]);
+  world.startWave(3);
+  const moved2 = s.rocks.map((r, i) => (Math.abs(r.x - before2[i][0]) > 1 || Math.abs(r.y - before2[i][1]) > 1 ? i : -1)).filter((i) => i >= 0);
+  assert.ok(moved2.length >= 1, 'wave 3 moves the other half');
+  assert.ok(moved2.every((i) => !movedIdx.includes(i)), 'wave 3 moves a different half than wave 2');
+});
+
+check('SS4 stages late-game escalation, never a game-over screen', () => {
+  let dreadSeen = false;
+  for (const seed of [4242, 1337, 9001, 7, 99]) {
+    const world = createWorld(createRandom(seed));
+    const scene = stageShot('over', world);
+    assert.notEqual(scene.screen, SCREEN_OVER, `over seed ${seed} staged game-over`);
+    assert.ok(world.state.player.alive, `over seed ${seed} staged a dead player`);
+    assert.ok(world.state.enemies.length >= 4, `over seed ${seed} staged a near-empty frame`);
+    assert.ok(world.state.wave >= 3, `over seed ${seed} staged an early wave (${world.state.wave})`);
+    if (world.state.enemies.some((e) => e.kind === 'dread')) dreadSeen = true;
+  }
+  assert.ok(dreadSeen, 'at least one staged late-game frame shows the dreadnought');
+});
+
+check('frame score prefers a climax frame (rings + bloom) over the same quiet frame', () => {
+  const base = {
+    player: { x: 640, y: 360 },
+    enemies: [
+      { x: 300, y: 200, kind: 'dart' }, { x: 900, y: 200, kind: 'dart' },
+      { x: 300, y: 500, kind: 'weaver' }, { x: 900, y: 500, kind: 'dart' },
+      { x: 640, y: 300, kind: 'splitter' },
+    ],
+    particles: new Array(60).fill(0).map((_, i) => ({ x: 200 + i * 10, y: 200 })),
+    popups: [{ x: 500, y: 300 }],
+    cores: [],
+    rocks: [],
+    chain: 4,
+    wave: 5,
+    comet: null,
+    ring: null,
+    rings: [],
+    flashes: [],
+  };
+  const climax = { ...base, rings: [{ x: 640, y: 360 }], flashes: [{ x: 640, y: 360 }] };
+  assert.ok(frameScore(climax) > frameScore(base), `climax ${frameScore(climax)} should beat quiet ${frameScore(base)}`);
+  const withDread = { ...base, enemies: [...base.enemies, { x: 640, y: 200, kind: 'dread' }] };
+  assert.ok(frameScore(withDread) > frameScore(base), 'a dreadnought on screen raises the frame score');
+});
+
+check('cover seed stages the comet-kill climax (shockwave + bloom + COMET popup)', () => {
+  // Seed 54 (re-probed after the rock re-scatter retune changed the stream;
+  // old seed 99 no longer stages a comet kill): Wave 6, chain x5, dread +
+  // brute on screen, frameScore 835.5 — the strongest climax frame found.
+  const world = createWorld(createRandom(54));
+  const scene = stageShot('cover', world);
+  const s = world.state;
+  assert.notEqual(scene.screen, SCREEN_OVER, 'cover is live gameplay');
+  assert.ok(s.rings.length > 0 || s.flashes.length > 0, 'an explosion is in flight in the cover frame');
+  assert.ok(s.popups.some((pp) => pp.text.startsWith('COMET +')), 'the COMET +10000 popup is visible');
+  assert.ok(!s.popups.some((pp) => pp.text === '+10000'), 'no bare duplicated +10000');
+  assert.ok(s.chain >= 3, `cover chain is hot (x${s.chain})`);
+});
+
+check('every staged shot is dense in all four quadrants (>=3 non-ground objects)', () => {
+  for (const [name, seed] of Object.entries(SHOT_SEEDS)) {
+    const world = createWorld(createRandom(seed));
+    stageShot(name, world);
+    const s = world.state;
+    const quad = [0, 0, 0, 0];
+    const countIn = (x, y) => { quad[(x >= 640 ? 1 : 0) + (y >= 360 ? 2 : 0)] += 1; };
+    for (const e of s.enemies) countIn(e.x, e.y);
+    for (const c of s.cores) countIn(c.x, c.y);
+    for (const p of s.particles) countIn(p.x, p.y);
+    for (const r of s.rocks) countIn(r.x, r.y);
+    assert.ok(Math.min(...quad) >= 3, `${name} (seed ${seed}) thinnest quadrant has ${Math.min(...quad)}, quad ${JSON.stringify(quad)}`);
+  }
 });
 
 console.log(`\n${passed} tests passed, 0 failed`);

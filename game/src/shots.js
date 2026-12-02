@@ -8,13 +8,19 @@ import { STEP } from './config.js';
 import { autopilot } from './sim.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
-export const SHOT_SEEDS = { cover: 1337, play: 7331, surge: 9001, over: 4242 };
+export const SHOT_SEEDS = { cover: 54, play: 7331, surge: 1, over: 17 };
 
 const SCENES = {
-  cover: { seed: 1337, skill: 0.95, seconds: 150, wantWave: 5, wantChain: 4, wantRing: true },
+  // Cover: an explosive climax frame (comet and/or shockwave in flight, chain hot,
+  // ring surge live) — panel verdict: the old cover was WAVE 3 with no explosion
+  // and half the frame empty.
+  cover: { seed: 54, skill: 0.95, seconds: 180, wantWave: 5, wantChain: 4, wantRing: true, wantClimax: true },
   play: { seed: 7331, skill: 0.9, seconds: 60, wantWave: 3, wantChain: 2 },
-  surge: { seed: 9001, skill: 0.9, seconds: 120, wantWave: 3, wantRing: true },
-  over: { seed: 4242, skill: 0.25, seconds: 600, wantOver: true },
+  surge: { seed: 1, skill: 0.9, seconds: 120, wantWave: 3, wantRing: true, wantClimax: true },
+  // SS4 is no longer a GAME OVER typography screen (panel verdict: a wasted slot).
+  // It stages late-game escalation: wave 7 with the dreadnought boss-lite, ring
+  // surge and comet — the peak threat that separates wave 7 from wave 3.
+  over: { seed: 17, skill: 0.9, seconds: 300, wantWave: 7, wantChain: 3, wantRing: true, wantDread: true },
 };
 
 function snapshot(state) {
@@ -33,6 +39,8 @@ function restore(world, snap) {
  * as an empty arena. */
 export function frameScore(state) {
   const p = state.player;
+  const rings = state.rings || [];
+  const flashes = state.flashes || [];
   let score =
     state.enemies.length * 10 +
     state.particles.length * 0.7 +
@@ -41,7 +49,16 @@ export function frameScore(state) {
     state.wave * 4 +
     (state.comet ? 40 : 0) +
     (state.ring ? 30 : 0) +
-    state.cores.length * 4;
+    state.cores.length * 4 +
+    // Climax evidence: a shockwave in flight or a fresh light bloom is worth more
+    // than a quiet frame with the same enemy count (cover must show an explosion).
+    (rings.length > 0 ? 50 : 0) +
+    (flashes.length > 0 ? 30 : 0) +
+    (state.particles.length > 50 ? 20 : 0);
+  // A dreadnought on screen is the peak-threat proof for the late-game shot.
+  const dreads = state.enemies.filter((e) => e.kind === 'dread').length;
+  const brutes = state.enemies.filter((e) => e.kind === 'brute').length;
+  score += dreads * 60 + Math.min(2, brutes) * 15;
   // Centre staging: the ship and the fight belong in the middle of the frame.
   if (p && p.x > 320 && p.x < 960 && p.y > 180 && p.y < 540) score += 120;
   // Kind variety: a frame showing darts AND weavers AND splitters proves the game.
@@ -105,12 +122,19 @@ export function stageShot(name, world) {
     if (!scene.wantOver && state.player.alive && step % 30 === 0) {
       bestAliveSnap = snapshot(state);
     }
+    const hasDread = state.enemies.some((e) => e.kind === 'dread');
+    const climax =
+      state.comet || state.rings.length > 0 || state.flashes.length > 0 || state.particles.length > 50;
     const candidate =
       state.waveState === 'active' &&
       state.wave >= minWave &&
       state.player.alive &&
       // A climax frame needs a real fight in it, not one stray drone.
-      state.enemies.length >= 4;
+      state.enemies.length >= (scene.wantClimax ? 5 : 4) &&
+      // Climax scenes must show the explosion/surge itself, not a quiet wave.
+      (!scene.wantClimax || climax) &&
+      // The late-game shot must show the dreadnought, or it is just wave 3 again.
+      (!scene.wantDread || hasDread);
     if (candidate) {
       const score = frameScore(state);
       if (score > bestScore) {

@@ -3,7 +3,7 @@
 // and the title / pause / game-over screens. Drawing only reads world state; it never
 // changes it, so a screenshot is a faithful frame of the real game.
 
-import { CHAIN, FIELD, FONT, FONT_DISPLAY, PALETTE } from './config.js';
+import { CHAIN, FIELD, FONT, FONT_DISPLAY, PALETTE, wavePalette } from './config.js';
 import { EVENT_OVER } from './world.js';
 
 export const SCREEN_TITLE = 'title';
@@ -81,23 +81,34 @@ export function createRenderer(canvas) {
     blob(700, 170, 260, 'rgba(150,90,20,0.30)');
     blob(300, 540, 260, 'rgba(120,30,90,0.30)');
   }
-  // Drifting wreck silhouettes: dark hull fragments of dead ships, mid-ground parallax.
-  const wrecks = [];
+  // Layered nebula clouds: big soft multi-hue bodies with brighter inner knots,
+  // drifting against the player (panel verdict: the old solid-black junk polygons
+  // read as texture holes). Nothing here is pure black or hard-edged.
+  const nebulae = [
+    { x: 300, y: 210, r: 340, color: 'rgba(255,170,60,0.10)', par: 0.5, knots: [[-80, -40, 120, 'rgba(255,200,90,0.12)'], [90, 60, 100, 'rgba(255,140,40,0.10)']] },
+    { x: 980, y: 500, r: 320, color: 'rgba(60,200,220,0.10)', par: 0.7, knots: [[-70, 30, 110, 'rgba(120,230,255,0.10)'], [80, -50, 90, 'rgba(60,160,200,0.10)']] },
+    { x: 640, y: 380, r: 300, color: 'rgba(200,80,160,0.08)', par: 0.6, knots: [[0, -60, 100, 'rgba(230,120,190,0.10)']] },
+    { x: 1050, y: 140, r: 240, color: 'rgba(150,90,220,0.08)', par: 0.9, knots: [[-40, 20, 80, 'rgba(180,130,255,0.10)']] },
+  ];
+  // Faceted metallic debris: small dead-hull shards with a steel gradient, facet
+  // lines and a bright top-left rim — dim, slow, and never an obstacle (gameplay
+  // rocks are the separate grey asteroids). Seeded, so every run paints the same sky.
+  const shards = [];
   {
-    let seed = 987654;
+    let seed = 424242;
     const rnd = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    for (let i = 0; i < 9; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       const pts = [];
-      const n = 6 + Math.floor(rnd() * 3);
+      const n = 5 + Math.floor(rnd() * 2);
       for (let k = 0; k < n; k += 1) {
         const a = (k / n) * Math.PI * 2;
-        const r = 26 + rnd() * 46;
-        pts.push([Math.cos(a) * r, Math.sin(a) * r * 0.62]);
+        const r = 18 + rnd() * 22;
+        pts.push([Math.cos(a) * r, Math.sin(a) * r * 0.6]);
       }
-      wrecks.push({ x: rnd() * FIELD.width, y: 170 + rnd() * (FIELD.height - 190), rot: rnd() * Math.PI * 2, pts });
+      shards.push({ x: rnd() * FIELD.width, y: 170 + rnd() * (FIELD.height - 190), rot: rnd() * Math.PI * 2, pts, par: 0.8 + rnd() * 0.5 });
     }
   }
   // Slow fog banks: two extra translucent layers that drift against the player.
@@ -129,8 +140,13 @@ export function createRenderer(canvas) {
   const shipSprite = sprite(96, (g) => {
     g.lineJoin = 'round';
     // Forewings (upper + lower): big swept triangles with a scalloped trailing edge.
+    // Layered material: a teal gradient (bright at the nose, dark at the root) +
+    // a pale rim on the leading edge, so the wing reads as lit chitin, not flat fill.
     for (const s of [-1, 1]) {
-      g.fillStyle = '#1b6f7a';
+      const wingGrad = g.createLinearGradient(20, 0, -24, s * 36);
+      wingGrad.addColorStop(0, '#2fa8b8');
+      wingGrad.addColorStop(1, '#0d3a44');
+      g.fillStyle = wingGrad;
       g.strokeStyle = '#7df9ff';
       g.lineWidth = 2.5;
       g.beginPath();
@@ -141,6 +157,12 @@ export function createRenderer(canvas) {
       g.lineTo(-24, s * 6);
       g.closePath();
       g.fill();
+      g.stroke();
+      g.strokeStyle = 'rgba(174,246,255,0.9)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(20, 0);
+      g.lineTo(4, s * 36);
       g.stroke();
       // Dark veins: chitin texture that survives downsampling as wing structure.
       g.strokeStyle = 'rgba(6,32,40,0.7)';
@@ -210,12 +232,17 @@ export function createRenderer(canvas) {
     g.arc(4, 0, 10, 0, Math.PI * 2);
     g.stroke();
   });
-  // Dart: a sleek arrow with twin swept tail fins — the fast chaser. The fins and the
-  // white-hot nose are what set it apart from every other red shape in the field.
+  // Dart: a sleek arrow with twin swept tail fins — the fast chaser. Layered
+  // material: a red gradient (pale at the spine, deep at the belly), a dark panel
+  // seam, and a pale rim on the leading edge, so it reads as armoured, not flat.
   const dartSprite = sprite(72, (g) => {
     g.shadowColor = '#ff4d6d';
     g.shadowBlur = 12;
-    g.fillStyle = '#ff4d6d';
+    const bodyGrad = g.createLinearGradient(0, -14, 0, 14);
+    bodyGrad.addColorStop(0, '#ff8fa5');
+    bodyGrad.addColorStop(0.5, '#ff4d6d');
+    bodyGrad.addColorStop(1, '#c21030');
+    g.fillStyle = bodyGrad;
     g.strokeStyle = '#4d0a18';
     g.lineWidth = 3;
     g.lineJoin = 'round';
@@ -232,6 +259,19 @@ export function createRenderer(canvas) {
     g.fill();
     g.stroke();
     g.shadowBlur = 0;
+    // Panel seam + rim light on the upper leading edge.
+    g.strokeStyle = 'rgba(77,10,24,0.7)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(24, 0);
+    g.lineTo(-14, 0);
+    g.stroke();
+    g.strokeStyle = 'rgba(255,215,222,0.85)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(28, 0);
+    g.lineTo(-6, -14);
+    g.stroke();
     g.fillStyle = '#ffffff';
     g.beginPath();
     g.moveTo(28, 0);
@@ -244,35 +284,105 @@ export function createRenderer(canvas) {
     g.arc(2, 0, 4, 0, Math.PI * 2);
     g.fill();
   });
-  // Weaver: a six-petal ember flower — round and soft, never pointed like the dart.
+  // Weaver is now a MECHANICAL ember-drone (panel verdict: the six-petal flower
+  // read as cartoon and clashed with the mechanical darts and neon ship). Hex
+  // armoured chassis, panel seams, rivets, a glowing slit eye, twin thruster pods
+  // and probe antennae — same orange family, one coherent machine language.
   const weaverSprite = sprite(80, (g) => {
+    g.lineJoin = 'round';
     g.shadowColor = '#ff8c42';
     g.shadowBlur = 12;
-    g.fillStyle = '#ff8c42';
+    // Chassis: hexagon with a hot-to-dark gradient (lit face, shadowed belly).
+    const hullGrad = g.createLinearGradient(0, -26, 0, 26);
+    hullGrad.addColorStop(0, '#ffb066');
+    hullGrad.addColorStop(0.55, '#ff8c42');
+    hullGrad.addColorStop(1, '#b34700');
+    g.fillStyle = hullGrad;
     g.strokeStyle = '#4d2200';
     g.lineWidth = 3;
+    g.beginPath();
     for (let i = 0; i < 6; i += 1) {
-      const a = (i / 6) * Math.PI * 2;
-      g.beginPath();
-      g.ellipse(Math.cos(a) * 15, Math.sin(a) * 15, 11, 7, a, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      const x = Math.cos(a) * 26;
+      const y = Math.sin(a) * 26;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
     }
+    g.closePath();
+    g.fill();
+    g.stroke();
     g.shadowBlur = 0;
-    g.fillStyle = '#ffe1c2';
+    // Panel seams + rivets: the machine texture that survives downsampling.
+    g.strokeStyle = 'rgba(77,34,0,0.75)';
+    g.lineWidth = 1.5;
     g.beginPath();
-    g.arc(0, 0, 9, 0, Math.PI * 2);
-    g.fill();
+    g.moveTo(-22, -8);
+    g.lineTo(22, -8);
+    g.moveTo(-22, 8);
+    g.lineTo(22, 8);
+    g.stroke();
     g.fillStyle = '#4d2200';
+    for (const [rx, ry] of [[-14, -17], [14, -17], [-14, 17], [14, 17], [-24, 0], [24, 0]]) {
+      g.beginPath();
+      g.arc(rx, ry, 2, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Thruster pods at the rear, with cyan exhaust glints.
+    for (const s of [-1, 1]) {
+      g.fillStyle = '#7a3a00';
+      g.beginPath();
+      g.arc(-24, s * 12, 6, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#4d2200';
+      g.lineWidth = 2;
+      g.stroke();
+      g.fillStyle = '#7df9ff';
+      g.beginPath();
+      g.arc(-24, s * 12, 2.2, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Glowing slit eye: the drone's face, bright amber on dark housing.
+    g.fillStyle = '#2a1500';
     g.beginPath();
-    g.arc(0, 0, 3.5, 0, Math.PI * 2);
+    g.roundRect(-13, -5, 26, 10, 5);
     g.fill();
+    g.shadowColor = '#ffd94d';
+    g.shadowBlur = 10;
+    g.fillStyle = '#fff3b0';
+    g.beginPath();
+    g.roundRect(-10, -2.5, 20, 5, 2.5);
+    g.fill();
+    g.shadowBlur = 0;
+    // Probe antennae ahead of the chassis, tipped with hot dots.
+    g.strokeStyle = '#ffd9a8';
+    g.lineWidth = 1.5;
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(22, s * 6);
+      g.lineTo(32, s * 12);
+      g.stroke();
+      g.fillStyle = '#ffe1c2';
+      g.beginPath();
+      g.arc(32, s * 12, 2, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Rim light on the upper chassis edge.
+    g.strokeStyle = 'rgba(255,225,194,0.8)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(0, 0, 26, -2.4, -0.7);
+    g.stroke();
   });
   // Splitter: a spiky purple mine — the only enemy with spikes, so a split is telegraphed.
+  // Layered material: violet radial gradient (hot core, dark rim) + facet seams.
   const splitterSprite = sprite(104, (g) => {
     g.shadowColor = '#c86bff';
     g.shadowBlur = 14;
-    g.fillStyle = '#c86bff';
+    const mineGrad = g.createRadialGradient(-8, -10, 4, 0, 0, 36);
+    mineGrad.addColorStop(0, '#e3b3ff');
+    mineGrad.addColorStop(0.55, '#c86bff');
+    mineGrad.addColorStop(1, '#6e1fb0');
+    g.fillStyle = mineGrad;
     g.strokeStyle = '#2a0a4d';
     g.lineWidth = 3;
     g.lineJoin = 'round';
@@ -291,6 +401,16 @@ export function createRenderer(canvas) {
     g.fill();
     g.stroke();
     g.shadowBlur = 0;
+    // Facet seams from the core to alternating spike tips.
+    g.strokeStyle = 'rgba(42,10,77,0.6)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    for (let i = 0; i < 8; i += 2) {
+      const a = (i / 8) * Math.PI * 2;
+      g.moveTo(0, 0);
+      g.lineTo(Math.cos(a) * 32, Math.sin(a) * 32);
+    }
+    g.stroke();
     g.fillStyle = '#2a0a4d';
     g.beginPath();
     g.arc(0, 0, 16, 0, Math.PI * 2);
@@ -331,10 +451,15 @@ export function createRenderer(canvas) {
   });
   // Brute: a huge jagged star with armoured plates and one glaring eye — by far the
   // biggest silhouette in the field, so it can never be mistaken for a dart.
+  // Layered material: crimson radial gradient + rim light on the upper spikes.
   const bruteSprite = sprite(160, (g) => {
     g.shadowColor = '#ff2e4d';
     g.shadowBlur = 16;
-    g.fillStyle = '#a31328';
+    const starGrad = g.createRadialGradient(-14, -16, 6, 0, 0, 60);
+    starGrad.addColorStop(0, '#e5385a');
+    starGrad.addColorStop(0.6, '#a31328');
+    starGrad.addColorStop(1, '#5e0818');
+    g.fillStyle = starGrad;
     g.strokeStyle = '#3d050f';
     g.lineWidth = 4;
     g.lineJoin = 'round';
@@ -351,6 +476,12 @@ export function createRenderer(canvas) {
     g.fill();
     g.stroke();
     g.shadowBlur = 0;
+    // Rim light on the upper-left spikes (light from the lantern-moth's side).
+    g.strokeStyle = 'rgba(255,143,165,0.75)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(0, 0, 56, -2.6, -1.2);
+    g.stroke();
     // Armoured plates: darker arcs between the spikes.
     g.strokeStyle = 'rgba(61,5,15,0.85)';
     g.lineWidth = 6;
@@ -417,15 +548,80 @@ export function createRenderer(canvas) {
     g.fill();
     glowCircle(g, 8, 'rgba(255,233,168,0.9)', 'rgba(255,233,168,0)');
   });
+  // Rock: a faceted asteroid — never a flat grey polygon (panel verdict: the old
+  // rocks read as placeholder). Radial gradient, three facet triangles in slightly
+  // different shades, a lit rim arc, and craters with a highlight offset.
   const rockSprite = sprite(128, (g) => {
-    g.fillStyle = '#5a5470';
-    g.strokeStyle = '#2c2740';
+    const rockGrad = g.createRadialGradient(-14, -16, 6, 0, 0, 52);
+    rockGrad.addColorStop(0, '#8a84a8');
+    rockGrad.addColorStop(0.55, '#5a5470');
+    rockGrad.addColorStop(1, '#2e2a42');
+    g.fillStyle = rockGrad;
+    g.strokeStyle = '#241f38';
     g.lineWidth = 3;
     g.beginPath();
     const pts = 9;
+    const outline = [];
     for (let i = 0; i < pts; i += 1) {
       const a = (i / pts) * Math.PI * 2;
       const r = 44 + ((i * 37) % 13) - 6;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      outline.push([x, y]);
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+    // Facet triangles: same shape, different light.
+    g.fillStyle = 'rgba(255,255,255,0.07)';
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(outline[0][0], outline[0][1]);
+    g.lineTo(outline[1][0], outline[1][1]);
+    g.closePath();
+    g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(outline[4][0], outline[4][1]);
+    g.lineTo(outline[5][0], outline[5][1]);
+    g.closePath();
+    g.fill();
+    // Lit rim on the upper-left edge.
+    g.strokeStyle = 'rgba(201,195,224,0.85)';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(0, 0, 45, -2.6, -1.0);
+    g.stroke();
+    // Craters: dark pits with a pale lower lip so they read as dents, not dots.
+    g.fillStyle = '#453f5c';
+    g.beginPath();
+    g.arc(-14, -10, 10, 0, Math.PI * 2);
+    g.arc(16, 14, 8, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(201,195,224,0.5)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(-14, -10, 10, 0.3, 1.8);
+    g.stroke();
+  });
+  // Dreadnought: the boss-lite peak threat (wave 6+). A toothed steel ring around a
+  // crimson armoured disc, one huge glaring eye, brass teeth, rivets and a magenta
+  // rim — the largest silhouette in the game, impossible to mistake for a brute.
+  const dreadSprite = sprite(208, (g) => {
+    g.lineJoin = 'round';
+    g.shadowColor = '#ff2e7a';
+    g.shadowBlur = 18;
+    // Toothed outer ring: dark steel with brass teeth.
+    g.fillStyle = '#2b2f47';
+    g.strokeStyle = '#d9a441';
+    g.lineWidth = 3;
+    g.beginPath();
+    for (let i = 0; i < 24; i += 1) {
+      const a = (i / 24) * Math.PI * 2;
+      const r = i % 2 === 0 ? 92 : 78;
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
       if (i === 0) g.moveTo(x, y);
@@ -434,34 +630,96 @@ export function createRenderer(canvas) {
     g.closePath();
     g.fill();
     g.stroke();
-    g.fillStyle = '#453f5c';
+    g.shadowBlur = 0;
+    // Inner disc: crimson gradient, lit from the top-left.
+    const discGrad = g.createRadialGradient(-16, -18, 8, 0, 0, 66);
+    discGrad.addColorStop(0, '#ff5c8a');
+    discGrad.addColorStop(0.55, '#b3123f');
+    discGrad.addColorStop(1, '#5e0818');
+    g.fillStyle = discGrad;
+    g.strokeStyle = '#3d050f';
+    g.lineWidth = 3;
     g.beginPath();
-    g.arc(-14, -10, 10, 0, Math.PI * 2);
-    g.arc(16, 14, 8, 0, Math.PI * 2);
+    g.arc(0, 0, 62, 0, Math.PI * 2);
     g.fill();
+    g.stroke();
+    // Armour plates: darker arcs between rivets.
+    g.strokeStyle = 'rgba(61,5,15,0.85)';
+    g.lineWidth = 6;
+    for (let i = 0; i < 6; i += 1) {
+      const a0 = (i / 6) * Math.PI * 2 + 0.18;
+      g.beginPath();
+      g.arc(0, 0, 50, a0, a0 + 0.7);
+      g.stroke();
+    }
+    // Rivets around the disc.
+    g.fillStyle = '#d9a441';
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      g.beginPath();
+      g.arc(Math.cos(a) * 56, Math.sin(a) * 56, 2.5, 0, Math.PI * 2);
+      g.fill();
+    }
+    // One huge eye: pale ring, dark pupil, white glint, magenta glow.
+    g.shadowColor = '#ff2e7a';
+    g.shadowBlur = 16;
+    g.fillStyle = '#ffd7de';
+    g.beginPath();
+    g.arc(0, 0, 24, 0, Math.PI * 2);
+    g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = '#3d050f';
+    g.beginPath();
+    g.arc(2, 0, 12, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(6, -5, 4, 0, Math.PI * 2);
+    g.fill();
+    // Rim light on the upper-left ring.
+    g.strokeStyle = 'rgba(255,179,200,0.8)';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(0, 0, 90, -2.5, -1.1);
+    g.stroke();
   });
   // Gold Comet: a cratered golden head, not a debug ball — health is shown as pips
   // under a "GOLD COMET" label by the draw code, never as a number on the sprite.
+  // Layered material: hot radial gradient, lit rim, ember spots that glow.
   const cometSprite = sprite(96, (g) => {
     glowCircle(g, 34, 'rgba(255,213,74,0.9)', 'rgba(255,213,74,0)');
-    g.fillStyle = '#ffd94d';
+    const headGrad = g.createRadialGradient(-5, -6, 2, 0, 0, 18);
+    headGrad.addColorStop(0, '#fff8d6');
+    headGrad.addColorStop(0.55, '#ffd94d');
+    headGrad.addColorStop(1, '#c78d12');
+    g.fillStyle = headGrad;
     g.beginPath();
     g.arc(0, 0, 16, 0, Math.PI * 2);
     g.fill();
     g.strokeStyle = '#8a6d1f';
     g.lineWidth = 2;
     g.stroke();
-    // Craters + bright rim so it reads as a rock, not a flat disc.
+    // Lit rim on the leading edge.
+    g.strokeStyle = 'rgba(255,248,214,0.9)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(0, 0, 16, -2.4, -0.8);
+    g.stroke();
+    // Craters + glowing ember spots so it reads as a burning rock, not a flat disc.
     g.fillStyle = 'rgba(138,109,31,0.55)';
     g.beginPath();
     g.arc(-5, -4, 4, 0, Math.PI * 2);
     g.arc(6, 5, 3, 0, Math.PI * 2);
     g.arc(3, -8, 2.2, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = '#fff8d6';
+    g.shadowColor = '#ff9c2e';
+    g.shadowBlur = 8;
+    g.fillStyle = '#ffb347';
     g.beginPath();
-    g.arc(-4, -6, 5, 0, Math.PI * 2);
+    g.arc(-2, 6, 2.5, 0, Math.PI * 2);
+    g.arc(8, -2, 2, 0, Math.PI * 2);
     g.fill();
+    g.shadowBlur = 0;
   });
 
   // Vignette, painted once.
@@ -567,12 +825,22 @@ export function createRenderer(canvas) {
     ctx.fillRect(18, FIELD.height - 28, 90 * Math.max(0, dashFrac), 4);
     ctx.fillStyle = PALETTE.muted;
     ctx.fillText('WASD move · mouse aim · hold fire · SHIFT dash · P pause', 18, FIELD.height - 12);
-    // Chain label when hot.
+    // Chain label when hot — on a dark pill, so a dart flying behind it can never
+    // crowd the letters (panel verdict: a dart nose covered the banner text).
     if (state.chain >= 4) {
-      ctx.fillStyle = PALETTE.chain;
+      const label = `CHAIN x${state.chain} — DON'T LET IT COOL`;
       ctx.font = `800 20px ${FONT}`;
+      const w = ctx.measureText(label).width + 28;
+      ctx.fillStyle = 'rgba(10,13,31,0.85)';
+      ctx.beginPath();
+      ctx.roundRect(FIELD.width / 2 - w / 2, 92, w, 30, 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,217,77,0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = PALETTE.chain;
       ctx.textAlign = 'center';
-      ctx.fillText(`CHAIN x${state.chain} — DON'T LET IT COOL`, FIELD.width / 2, 108);
+      ctx.fillText(label, FIELD.width / 2, 113);
     }
   }
 
@@ -591,16 +859,42 @@ export function createRenderer(canvas) {
       ctx.fillStyle = grad;
       ctx.fillRect(fx - f.r, fy - f.r, f.r * 2, f.r * 2);
     }
-    // Junk nebula, layer 3: wreck silhouettes — dead hull fragments, darker than any
-    // gameplay object so they read as background, never as obstacles.
-    for (const w of wrecks) {
-      const wx = w.x - px * 1.1;
-      const wy = w.y - py * 1.1;
+    // Layered nebula clouds with bright inner knots, additive so they glow
+    // instead of sitting flat on the sky.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const n of nebulae) {
+      const nx = n.x - px * n.par;
+      const ny = n.y - py * n.par;
+      const grad = ctx.createRadialGradient(nx, ny, 0, nx, ny, n.r);
+      grad.addColorStop(0, n.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(nx - n.r, ny - n.r, n.r * 2, n.r * 2);
+      for (const [kx, ky, kr, kc] of n.knots) {
+        const kg = ctx.createRadialGradient(nx + kx, ny + ky, 0, nx + kx, ny + ky, kr);
+        kg.addColorStop(0, kc);
+        kg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = kg;
+        ctx.fillRect(nx + kx - kr, ny + ky - kr, kr * 2, kr * 2);
+      }
+    }
+    ctx.restore();
+    // Faceted metallic debris: steel-gradient shards with a lit rim — background
+    // texture, never pure black, never an obstacle.
+    for (const w of shards) {
+      const wx = w.x - px * w.par;
+      const wy = w.y - py * w.par;
       ctx.save();
       ctx.translate(wx, wy);
       ctx.rotate(w.rot);
-      ctx.fillStyle = 'rgba(8,10,24,0.85)';
-      ctx.strokeStyle = 'rgba(217,164,65,0.28)';
+      ctx.globalAlpha = 0.8;
+      const grad = ctx.createLinearGradient(-30, -20, 30, 20);
+      grad.addColorStop(0, '#5d6280');
+      grad.addColorStop(0.55, '#33364e');
+      grad.addColorStop(1, '#1d2033');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = 'rgba(190,205,235,0.5)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       w.pts.forEach(([x, y], i) => {
@@ -609,6 +903,21 @@ export function createRenderer(canvas) {
       });
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      // Facet seams + one bright rim edge (light comes from the top-left).
+      ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w.pts[0][0], w.pts[0][1]);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w.pts[2][0], w.pts[2][1]);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(220,230,255,0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(w.pts[0][0], w.pts[0][1]);
+      ctx.lineTo(w.pts[1][0], w.pts[1][1]);
       ctx.stroke();
       ctx.restore();
     }
@@ -635,27 +944,61 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
+    // Per-wave light: a faint wash over the whole field, so wave 5 is not lit
+    // exactly like wave 3 (presentation only — no tuning number changes).
+    const pal = wavePalette(Math.max(1, state.wave || 1));
+    ctx.fillStyle = pal.wash;
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
   }
 
   function drawWorld(state) {
+    const pal = wavePalette(Math.max(1, state.wave || 1));
     for (const rock of state.rocks) {
       drawSprite(rockSprite, rock.x, rock.y, rock.rot, (rock.r * 2) / 96);
+      // Wave-tinted rim light (light direction fixed, colour cycles per wave).
+      ctx.save();
+      ctx.strokeStyle = pal.rockRim;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(rock.x, rock.y, rock.r * 0.92, -2.6, -0.9);
+      ctx.stroke();
+      ctx.restore();
     }
     if (state.comet) {
       const c = state.comet;
       const tail = Math.atan2(c.vy, c.vx);
+      // Layered tail: wide faint wake, mid glow, bright core — plus gold sparks
+      // along its length, so it reads as a burning comet, not a flat grey bar.
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const grad = ctx.createLinearGradient(c.x, c.y, c.x - Math.cos(tail) * 190, c.y - Math.sin(tail) * 190);
-      grad.addColorStop(0, 'rgba(255,243,176,0.8)');
-      grad.addColorStop(1, 'rgba(255,243,176,0)');
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 10;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(c.x, c.y);
-      ctx.lineTo(c.x - Math.cos(tail) * 190, c.y - Math.sin(tail) * 190);
-      ctx.stroke();
+      const tailLayers = [
+        [26, 'rgba(255,200,90,0.16)'],
+        [14, 'rgba(255,220,120,0.35)'],
+        [6, 'rgba(255,243,176,0.85)'],
+      ];
+      for (const [w, color] of tailLayers) {
+        const grad = ctx.createLinearGradient(c.x, c.y, c.x - Math.cos(tail) * 190, c.y - Math.sin(tail) * 190);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, 'rgba(255,243,176,0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(c.x, c.y);
+        ctx.lineTo(c.x - Math.cos(tail) * 190, c.y - Math.sin(tail) * 190);
+        ctx.stroke();
+      }
+      for (let i = 1; i <= 5; i += 1) {
+        const d = (i / 6) * 190;
+        const wob = Math.sin(c.t * 6 + i * 1.7) * 9;
+        const sx = c.x - Math.cos(tail) * d + Math.cos(tail + Math.PI / 2) * wob;
+        const sy = c.y - Math.sin(tail) * d + Math.sin(tail + Math.PI / 2) * wob;
+        ctx.fillStyle = `rgba(255,220,120,${0.9 - i * 0.13})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.5 - i * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
       drawSprite(cometSprite, c.x, c.y, 0, 1);
       // Gold Comet identity: label + health pips, never a debug number on the sprite.
@@ -686,34 +1029,65 @@ export function createRenderer(canvas) {
       ctx.fillText(ring.state === 'warn' ? 'SURGE INCOMING' : 'RING SURGE!', ring.cx, ring.cy - ring.r - 12);
       ctx.restore();
     }
-    // Salvage train: gold orbs joined by a curving energy cable — the chain must read
-    // as a tethered train, not a puff of exhaust (panel verdict on both panels).
+    // Salvage train: SEPARATE gold core orbs joined by a sagging energy cable.
+    // Panel verdict: the old per-step circles overlapped into one solid yellow
+    // caterpillar. Beads are every 3rd sample (the same sampling combat uses),
+    // so ~18px apart with visible gaps, and the cable sags between them.
     const train = state.train;
-    if (train.length > 1) {
+    const beads = [];
+    for (let i = 0; i < train.length; i += 3) beads.push(train[i]);
+    if (beads.length > 1) {
+      // Cable: an electric-cyan tractor filament (Carbon bench) — the cyan sheath
+      // reads as energy against the gold beads instead of blending into them.
+      const traceCable = () => {
+        ctx.beginPath();
+        ctx.moveTo(beads[0].x, beads[0].y);
+        for (let i = 1; i < beads.length; i += 1) {
+          const a = beads[i - 1];
+          const b = beads[i];
+          const mx = (a.x + b.x) / 2;
+          const my = (a.y + b.y) / 2;
+          // Sag perpendicular to the segment, alternating with the bead index.
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const sag = 5 * Math.sin(i * 1.3);
+          ctx.quadraticCurveTo(mx + (-dy / len) * sag, my + (dx / len) * sag, b.x, b.y);
+        }
+      };
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = 'rgba(255,217,77,0.55)';
-      ctx.lineWidth = 3;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(train[0].x, train[0].y);
-      for (let i = 1; i < train.length - 1; i += 2) {
-        const mx = (train[i].x + train[i + 1].x) / 2;
-        const my = (train[i].y + train[i + 1].y) / 2;
-        ctx.quadraticCurveTo(train[i].x, train[i].y, mx, my);
-      }
-      ctx.lineTo(train[train.length - 1].x, train[train.length - 1].y);
+      ctx.strokeStyle = 'rgba(125,249,255,0.30)';
+      ctx.lineWidth = 5;
+      traceCable();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(200,255,255,0.85)';
+      ctx.lineWidth = 1.6;
+      traceCable();
       ctx.stroke();
       ctx.restore();
     }
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = train.length - 1; i >= 0; i -= 1) {
-      const seg = train[i];
-      const a = 0.3 + (0.7 * (train.length - i)) / train.length;
-      ctx.fillStyle = `rgba(255,217,77,${a * 0.85})`;
+    for (let i = beads.length - 1; i >= 0; i -= 1) {
+      const seg = beads[i];
+      const a = 0.35 + (0.65 * (beads.length - i)) / beads.length;
+      // Halo, then a solid core with a hot centre — a bead, not a smear.
+      const halo = ctx.createRadialGradient(seg.x, seg.y, 0, seg.x, seg.y, 14);
+      halo.addColorStop(0, `rgba(255,217,77,${a * 0.8})`);
+      halo.addColorStop(1, 'rgba(255,217,77,0)');
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(seg.x, seg.y, 13 - (i / train.length) * 6, 0, Math.PI * 2);
+      ctx.arc(seg.x, seg.y, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,217,77,${a})`;
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,243,176,${a})`;
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, 3, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -724,9 +1098,9 @@ export function createRenderer(canvas) {
       drawSprite(coreSprite, core.x, core.y, core.t, 1.15);
       ctx.restore();
     }
-    const sprites = { dart: dartSprite, weaver: weaverSprite, splitter: splitterSprite, mini: miniSprite, brute: bruteSprite };
+    const sprites = { dart: dartSprite, weaver: weaverSprite, splitter: splitterSprite, mini: miniSprite, brute: bruteSprite, dread: dreadSprite };
     for (const e of state.enemies) {
-      drawSprite(sprites[e.kind], e.x, e.y, e.angle, 1.25);
+      drawSprite(sprites[e.kind], e.x, e.y, e.angle, e.kind === 'dread' ? 1.0 : 1.25);
       if (e.flash > 0) {
         ctx.save();
         ctx.globalAlpha = Math.min(0.85, e.flash / 0.09);
@@ -752,6 +1126,23 @@ export function createRenderer(canvas) {
     }
     const p = state.player;
     if (p.alive) {
+      // Engine glow: one soft cyan bloom behind the ship, stronger with speed —
+      // a glow, not stacked yellow circles (panel verdict on the old trail).
+      const speed = Math.hypot(p.vx, p.vy);
+      if (speed > 40) {
+        const tx = p.x - Math.cos(p.angle) * 26;
+        const ty = p.y - Math.sin(p.angle) * 26;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const eg = ctx.createRadialGradient(tx, ty, 0, tx, ty, 26);
+        eg.addColorStop(0, `rgba(125,249,255,${0.35 * Math.min(1, speed / 360)})`);
+        eg.addColorStop(1, 'rgba(125,249,255,0)');
+        ctx.fillStyle = eg;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       const blink = p.invuln > 0 && Math.floor(state.time * 12) % 2 === 0;
       if (!blink) drawSprite(shipSprite, p.x, p.y, p.angle, 1.15);
       if (p.dashCd > 0) {
@@ -766,21 +1157,29 @@ export function createRenderer(canvas) {
     }
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    // Harpoon trails: a neon wake behind every bolt so the shot reads in a still frame.
+    // Harpoon trails: a long neon wake + a glowing head behind every bolt, so the
+    // shot reads in a still frame (panel verdict: the old short white line was dead).
     for (const b of state.bolts) {
       const bl = Math.hypot(b.vx, b.vy) || 1;
-      const tx = b.x - (b.vx / bl) * 52;
-      const ty = b.y - (b.vy / bl) * 52;
+      const tx = b.x - (b.vx / bl) * 80;
+      const ty = b.y - (b.vy / bl) * 80;
       const grad = ctx.createLinearGradient(b.x, b.y, tx, ty);
-      grad.addColorStop(0, 'rgba(255,233,168,0.85)');
+      grad.addColorStop(0, 'rgba(255,233,168,0.9)');
       grad.addColorStop(1, 'rgba(255,233,168,0)');
       ctx.strokeStyle = grad;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(b.x, b.y);
       ctx.lineTo(tx, ty);
       ctx.stroke();
+      const hg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 14);
+      hg.addColorStop(0, 'rgba(255,246,216,0.9)');
+      hg.addColorStop(1, 'rgba(255,246,216,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 14, 0, Math.PI * 2);
+      ctx.fill();
       drawSprite(boltSprite, b.x, b.y, Math.atan2(b.vy, b.vx), 1);
     }
     for (const pt of state.particles) {
@@ -792,6 +1191,24 @@ export function createRenderer(canvas) {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
+    // Light blooms: the radial flash of a comet/dreadnought death, drawn over the
+    // world but under the HUD, so the explosion feels like light, not a stain.
+    if (state.flashes.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const f of state.flashes) {
+        const a = Math.max(0, f.life / f.maxLife);
+        const fg = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r);
+        fg.addColorStop(0, `rgba(255,244,200,${0.85 * a})`);
+        fg.addColorStop(0.4, `rgba(255,200,90,${0.4 * a})`);
+        fg.addColorStop(1, 'rgba(255,200,90,0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     // Muzzle flash + aim reticle: the harpoon must be visible the instant it fires.
     if (p.alive && state.muzzle > 0) {
       const mx = p.x + Math.cos(p.angle) * 30;
@@ -799,11 +1216,18 @@ export function createRenderer(canvas) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = state.muzzle;
+      const mg = ctx.createRadialGradient(mx, my, 0, mx, my, 26);
+      mg.addColorStop(0, 'rgba(255,246,216,0.9)');
+      mg.addColorStop(1, 'rgba(255,246,216,0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(mx, my, 26, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = '#fff6d8';
       ctx.beginPath();
       for (let i = 0; i < 4; i += 1) {
         const a = p.angle + (i / 4) * Math.PI * 2;
-        const r = i % 2 === 0 ? 14 : 5;
+        const r = i % 2 === 0 ? 20 : 7;
         const x = mx + Math.cos(a) * r;
         const y = my + Math.sin(a) * r;
         if (i === 0) ctx.moveTo(x, y);
@@ -987,6 +1411,8 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_TITLE) {
       drawWorld(state);
     } else {
+      // Render order is locked: world first, HUD + banner last, so no enemy,
+      // popup or flash can ever cover HUD text (panel verdict on the CHAIN banner).
       drawWorld(state);
       drawHud(state);
       drawBanner(state);
