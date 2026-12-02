@@ -166,8 +166,8 @@ export const PALETTE = {
   chain: '#ffd94d',
 };
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-export const FONT_DISPLAY = 'Georgia, "Times New Roman", serif';
+export const FONT = '"Press Start 2P", monospace';
+export const FONT_DISPLAY = '"Press Start 2P", monospace';
 
 /** Where the best score is kept between visits (this browser only). */
 export const BEST_KEY = 'glowmoth-salvage.best';

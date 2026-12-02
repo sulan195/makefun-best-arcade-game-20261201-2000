@@ -18,7 +18,7 @@ const PORT = Number(process.argv[2] || '8123');
 const CHROME = resolve(process.env.HOME, '.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell');
 const CHROME_FULL = resolve(process.env.HOME, '.cache/ms-playwright/chromium-1255/chrome-linux/chrome');
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
